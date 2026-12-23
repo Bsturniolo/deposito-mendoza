@@ -115,6 +115,7 @@ function nombreProlijo(n) {
   return n.split(' ').map((w, i) => {
     if (/^(gean|yean|jaen)s?$/i.test(w)) return 'Jean';
     if (/^(pvc|pu|fr|tpr|xr|eva)$/i.test(w)) return w.toUpperCase();
+    if (i === 0 && !/^guantes?$/i.test(w) && mismaPal(fon(w), fon('guantes')) && !/\d/.test(w)) return 'Guantes';
     const c = i === 0 && !/\d/.test(w) && Object.keys(CATEG).find((x) => !['Otro', 'Guantes'].includes(x) && mismaPal(fon(w), fon(x)));
     return c || w;
   }).join(' ');
@@ -237,7 +238,7 @@ function leerCarga(texto) { // null si el mensaje no es una carga de artículo c
   else { const sg = segmentos(texto); if (sg) { nombre = sg.nombre; pares = sg.pares; n = pares.length; } }
   const cat = catDeNombre(nombre);
   if (!pares.length) { // sin talle: "gorra azul x 10", "entraron 10 guantes moteados"
-    const tt = leerCurva(texto).t, m = tt.match(/\bx\s*(\d{1,3})\b/) || tt.match(/\b(\d{1,3})\s*(?:pares?|unidades?)\b/) || tt.match(/^\D*?\b(\d{1,3})\s+(?=[a-zñ])/) || tt.match(/\s(\d{1,3})\s*\.?\s*$/);
+    const tt = leerCurva(texto).t, m = tt.match(/\bx\s*(\d{1,3})\b/) || tt.match(/\b(\d{1,3})\s*(?:pares?|unidades?)\b/) || tt.match(new RegExp('^\\s*(?:(?:' + RE_ENTRO.source.slice(2, -2).replace(/\(/g, '(?:') + '|' + RE_CREAR + ')\\s+)?(\\d{1,3})\\s+(?=[a-zñ])')) || tt.match(/\s(\d{1,4})\s*[.,]?\s*$/) || tt.match(/^\D*?\b(\d{1,3})\s+(?=[a-zñ])/); // adelante, al final o, si no, en el medio ("guantes 300 fer 120" son 120)
     if (!m || entro && buscarModelos(t).length) return null;
     const b = blank(tt, m.index, m.index + m[0].length); let s = ''; for (let i = 0; i < b.length; i++) s += b[i] === ' ' ? ' ' : texto[i];
     nombre = limpiarNombre(s); const c = catDeNombre(nombre);
@@ -280,7 +281,14 @@ function parecidos(nombre) { // artículos cargados que son ese (iguales) o que 
 }
 function partirCargas(txt) { // un mensaje con varios artículos -> uno por artículo
   if (/\?/.test(txt) || RE_NO_CARGA.test(norm(txt))) return [txt];
-  const tr = trozos(txt); if (tr.length < 2) return [txt];
+  const tr = trozos(txt);
+  const antesNum = txt.slice(0, Math.max(0, norm(txt).search(/\d/))); // si la cantidad va adelante ("3 remeras M, 2 remeras L") no se corta así
+  if (!tr.length && limpiarNombre(antesNum) && !(RE_ENTRO.test(norm(txt)) && buscarModelos(norm(txt)).length)) { // "guantes anticorte 33 casco blanco 7": corta donde después de un número empieza otra prenda
+    const prendas = Object.values(CAT_PAL).join(' ').split(' ').map(fon), t0 = prepara(txt), re = /(?<![a-z0-9ñ])\d{1,4}\s+(?=([a-zñ]+))/g; let m, desde = 0;
+    while ((m = re.exec(t0))) if (prendas.some((x) => mismaPal(fon(m[1]), x)) && limpiarNombre(txt.slice(desde, m.index))) { tr.push({ s: desde, e: m.index + m[0].length }); desde = m.index + m[0].length; }
+    if (tr.length) tr.push({ s: desde, e: txt.length });
+  }
+  if (tr.length < 2) return [txt];
   const t = norm(txt), pre = RE_ENTRO.test(t) ? 'entraron ' : /\bnuev[oa]s?\b/.test(t) ? 'nuevo ' : '';
   return tr.map((x) => pre + txt.slice(x.s, x.e).replace(/^[\s,;.]+/, '').replace(/^y\s+/i, ''));
 }
