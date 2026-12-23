@@ -1,0 +1,51 @@
+/* Estilo "Beta": cómo se veía la app antes de la 1.13.0. Se elige en Ajustes (ver estilo.js).
+   Se carga después de styles.css y solo pisa lo que cambia; lo nuevo se escribe en styles.css. */
+:root{--bg:#f3f5f6;--muted:#62707a;--line:#e0e5e8;--acc2:#fff1e4;--warn:#b26a00;--radius:12px;--cab:#eef1f3;--suave:#f7fafb}
+.logo-claro,.tapa{display:none!important}
+#nav .brand img.logo-oscuro{display:block}
+#nav{background:#1a1a1a;color:#fff;border-right:0}
+#nav .brand{padding:4px 6px 14px;margin:0;background:none}
+#nav .brand img{padding:0}
+#nav a{border-radius:9px;color:#d6d6d6;font-weight:500}
+#nav a:hover{background:#ffffff14}
+#nav a.active{background:var(--pri);color:#fff;font-weight:700}
+#nav a.nav-wa{color:#fff}
+#nav a.nav-wa .ico{border-radius:7px}
+#nav .ver{color:#8b8b8b}
+#sync{color:#cfe3ec;background:#ffffff12;border-radius:8px}
+#sync.warn{color:#ffd59e;background:#ffffff12}
+h1{font-size:25px;line-height:inherit;margin:0 0 4px;padding:0;letter-spacing:-.01em;text-transform:none;text-align:inherit;color:inherit;background:none;border-radius:0}
+.spread>div:has(>h1){flex:0 1 auto}
+.spread:has(>div>h1){margin-bottom:0}.spread>div>h1+.sub{margin-bottom:18px}
+h2{font-size:18px;font-weight:700;color:inherit;text-transform:none;letter-spacing:normal}
+h3{font-size:16px;font-weight:bold;color:inherit;letter-spacing:normal}
+h3:has(+.tablewrap){margin-bottom:8px;padding:0;background:none;color:inherit;text-align:inherit;text-transform:none;letter-spacing:normal;border-radius:0}
+h3:has(+.tablewrap) .muted{color:var(--muted)}
+h3+.tablewrap{border-top:1px solid var(--line);border-radius:var(--radius)}
+.card.kpi{border-left:1px solid var(--line)}
+.kpi .val{color:inherit}.kpi .val.c-inv{color:var(--inv)}.kpi .val.c-warn{color:var(--warn)}.kpi .val.c-acc{color:var(--acc)}
+button,.btn,input,select,textarea{border-radius:9px}
+button:hover,.btn:hover{border-color:#b9c4ca}
+th{color:var(--muted);font-weight:700;letter-spacing:.04em;background:#fafbfb}
+.sg th.mod{background:#fafbfb}
+.sg td.tot{background:#f6f8f9}
+.tabs button.on{background:var(--ink);border-color:var(--ink)}
+.linea{border-radius:10px;background:#fbfcfc}
+.modal-box{background:#fff;border-radius:14px;padding:20px}
+.modal-box h3{font-weight:800}
+#toast{border-radius:10px;border-left:0}
+.login-box{background:var(--card);padding-top:16px}
+.chat{background:#ece5dd}
+.burbuja .hora{color:#667781}
+.burbuja.yo{background:#d9fdd3}
+.chat-dia{color:#54656f}
+.hoja-top{background:none;border-bottom:3px solid #164e68;padding-bottom:12px}
+.hoja-cli{background:#f1f5f7;border-radius:6px}
+.hoja-tabla th{background:#164e68;text-transform:none;letter-spacing:0}
+@media (max-width:760px){
+  #nav{border-top:0}
+  .modal-box{padding:16px}
+  h1{font-size:22px;padding:0}
+  .card.kpi{padding:16px}
+  .kpi .val{font-size:23px}
+}

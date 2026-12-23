@@ -702,6 +702,8 @@ VISTAS.ajustes = () => {
     <label class="f full">Aclaración fija al pie de los presupuestos<input id="cfPn" value="${esc(c.presuNota)}" placeholder="Ej: Precios con IVA incluido."></label>
     <label class="f">Avisarme de una muestra a los (días)<input id="cfDm" inputmode="numeric" value="${c.diasMuestra}"></label>
   </div><div class="modal-actions"><button class="pri" data-act="cfgGuardar">Guardar</button></div></div>
+  <h2>🎨 Cómo se ve la app</h2>
+  <div class="card"><p class="small muted">Cambia los colores y la letra, no los datos. Se elige en cada dispositivo: lo que pongas acá no se lo cambia a los demás.</p><div class="tabs" id="cfEstilo" style="margin-bottom:0">${ESTILOS.map(([k, l]) => `<button class="${estiloActual() === k ? 'on' : ''}" data-act="estilo" data-id="${k}">${l}</button>`).join('')}</div></div>
   <h2>☁️ Sincronización</h2>
   <div class="card">${cloud.cfg ? `<p>${esc(syncTxt())}${cloud.email ? ' · ' + esc(cloud.email) : ''}</p><div class="row">${cloud.uid ? '<button data-act="lgOut">Cerrar sesión</button>' : ''}${localStorage.getItem('firebaseConfig') ? '<button data-act="cfgCloudDel">Desconectar este dispositivo</button>' : ''}</div>`
     : `<p>Ahora los datos quedan solo en este dispositivo. Para que tu viejo, tu vieja y vos vean lo mismo en el celu y en la PC, hay que conectar Firebase (está explicado en el README del proyecto). Si ya tenés la configuración, pegala acá:</p><textarea id="cfFb" placeholder="const firebaseConfig = { apiKey: ..., projectId: ... }"></textarea><div class="modal-actions"><button class="pri" data-act="cfgCloud">Conectar</button></div>`}</div>
@@ -745,6 +747,8 @@ Object.assign(ACTS, {
     commit(); go('stock'); toast('Listo. Ahora poné los precios y el stock de cada artículo.');
   },
   cfgGuardar: () => { const c = state.config; const nom = $('#cfNom').value.trim(); c.nombres = Object.assign({}, c.nombres); if (nom) c.nombres[claveNombre()] = nom; else delete c.nombres[claveNombre()]; c.negocio = $('#cfNeg').value.trim(); c.telefono = $('#cfTel').value.trim(); c.cuit = $('#cfCuit').value.trim(); c.iva = $('#cfIva').value.trim(); c.direccion = $('#cfDir').value.trim(); c.email = $('#cfMail').value.trim(); c.presuNota = $('#cfPn').value.trim(); c.talles = $('#cfTal').value.trim() || '35-45'; c.diasMuestra = Math.max(1, Math.round(numIn($('#cfDm').value)) || 7); commit(); toast('Ajustes guardados'); },
+  // sin render(): así no se pierde lo que se esté escribiendo en Ajustes
+  estilo: (k) => { try { localStorage.setItem('estilo', k); } catch (e) { return toast('No se pudo guardar en este dispositivo'); } aplicarEstilo(); $$('#cfEstilo button').forEach((b) => b.classList.toggle('on', b.dataset.id === k)); },
   cfgCloud: () => { try { const c = parseFirebaseConfig($('#cfFb').value); localStorage.setItem('firebaseConfig', JSON.stringify(c)); location.reload(); } catch (e) { toast(e.message); } },
   cfgCloudDel: () => confirmBox('Este dispositivo deja de sincronizar. Los datos de la nube no se borran.', async () => { try { await window.Cloud.logout(); } catch {} localStorage.removeItem('firebaseConfig'); location.reload(); }, 'Desconectar'),
   backupBajar: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' })); a.download = `deposito-mendoza-${todayStr()}.json`; a.click(); state.config.ultimoRespaldo = todayStr(); save(); },
