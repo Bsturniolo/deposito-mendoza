@@ -37,6 +37,7 @@ Cada push a `main` publica la versión web (GitHub Pages). Cuando cambia la vers
 
 ## Ejemplos de mensajes para el chat
 - `pantalón fortrack jean 42/3, 44/2, 46/3` (talle/cantidad): crea el artículo si no existe y le carga el stock; si existe, se lo suma
+- `campera polar negra S, M, L`: sin cantidad carga 1 de cada talle. Se puede pegar una lista con un artículo por renglón
 - `borrar stock de fortrack` · `borrar stock de bolt talle 42`: deja el stock en cero sin borrar el artículo
 - `borrar artículo fortrack`: borra el artículo (pide confirmar y se puede deshacer)
 - `vendí 2 bolt 42 a Juan 85000` · `vendí 3 xr 41 a 75 mil c/u por transferencia` · `vendí high boots 43 a Pérez a cuenta`

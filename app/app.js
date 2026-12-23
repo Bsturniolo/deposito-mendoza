@@ -79,7 +79,7 @@ function parseTalles(str) {
   const t = String(str || '').trim();
   const m = t.match(/^(\d+)\s*-\s*(\d+)$/);
   if (m && +m[2] >= +m[1] && +m[2] - +m[1] < 80) { const out = []; for (let i = +m[1]; i <= +m[2]; i++) out.push(String(i)); return out; }
-  const out = t.split(/[,;\s]+/).filter(Boolean).map((x) => /^(unic[oa]|únic[oa]|u|unico)$/i.test(x) ? TU : /^(x{0,3}[sml]|xxxl)$/i.test(x) ? x.toUpperCase() : x);
+  const out = t.split(/[,;\s]+/).filter(Boolean).map((x) => /^(unic[oa]|únic[oa]|u|unico)$/i.test(x) ? TU : /^x{0,6}[sml]$/i.test(x) ? x.toUpperCase() : x);
   return out.length ? [...new Set(out)] : [TU];
 }
 const catDe = (p) => (p && p.categoria) || 'Calzado';
