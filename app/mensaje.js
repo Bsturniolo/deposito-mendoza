@@ -110,6 +110,7 @@ function leerCurva(texto) { // -> { pares: [{talle, cant, s, e}], t (sin pares n
     if (m[3] === '-' && +m[iN] > +m[iT]) continue; // "35-45" es un rango
     pares.push({ talle: canonTalle(m[iT]), cant: +m[iN], s: m.index, e: m.index + m[0].length }); } };
   const borra = () => pares.forEach((p) => { t = blank(t, p.s, p.e); });
+  const cv = curvas(t, texto); pares.push(...cv.pares); t = cv.t; // primero las curvas: "curva del 38 al 50"
   // 42/3 · 42-3 · 42:3 · 42x3 · 42=3 · 42(3) · talle 42 cantidad 3
   junta(new RegExp(A2 + '(' + RE_T + ')(\\s*(?:([/:=x*-])|\\(|->|cantidad|cant\\.?|son|van)\\s*)(\\d{1,3})' + U + '\\)?' + Z, 'g'), 1, 4);
   // 3x42 · 3/42
@@ -126,6 +127,34 @@ function leerCurva(texto) { // -> { pares: [{talle, cant, s, e}], t (sin pares n
   pares.sort((a, b) => a.s - b.s);
   return { pares, t };
 }
+// Curva: uno de cada talle desde el primero hasta el último. "curva del 38 al 50", "2 curvas del 38 al 44", "S al XXL"
+function curvas(t, texto) {
+  const L = '(?:[2-6]xl|x{0,6}[sml])', T = '(?:[1-6]\\d|' + L + ')', pares = [];
+  const re = new RegExp('(?<![a-z0-9ñ/])(?:(?!0)(\\d{1,2})\\s+(?=curva|de cada|del?\\s|desde\\s))?(?:de cada (?:uno|talle)?\\s*,?\\s*)?(curvas?\\s*(?:de talles?|completas?|enteras?)?\\s*:?\\s*)?(?:talles?\\s+)?(?:del?\\s+|desde\\s+)?(?:el\\s+|la\\s+|talle\\s+)?(' + T + ')(?![a-z0-9ñ])\\s*(al?(?![a-zñ])|hasta|-|/|)\\s*(?:el\\s+|la\\s+|talle\\s+)?(' + T + ')(?![a-z0-9ñ])(?:\\s*,?\\s*(?:[x/]\\s*(\\d{1,2})(?!\\d)|\\(\\s*(\\d{1,2})\\s*\\)|(\\d{1,2})\\s+de cada(?:\\s+(?:uno|talle))?))?', 'g');
+  const hay = /\bcurvas?\b/.test(t), libre = !hay && conSolos(texto); let m, desde = 0;
+  if (!hay && !libre) return { pares, t };
+  while ((m = re.exec(t))) {
+    let a = canonTalle(m[3]), b = canonTalle(m[5]);
+    const junto = !!m[2], sep = m[4], num = /^\d+$/.test(m[3]), antes = t.slice(desde, m.index);
+    if (num !== /^\d+$/.test(b) || !junto && !/^(al?|hasta)$/.test(sep) && !(hay && sep === '-') || num && !hay && +a < 34) { re.lastIndex = m.index + m[0].search(new RegExp(T + '(?![a-z0-9ñ])')) + m[3].length; continue; }
+    const mult = antes.match(/(\d{1,2})\s+curvas?\b/), n = +(m[1] || m[6] || m[7] || m[8] || (mult && mult[1]) || (/curva doble|doble curva/.test(antes + m[0]) ? 2 : 1));
+    let ts = [];
+    if (hay && (num ? +a > +b : ORDEN_T.indexOf(a) > ORDEN_T.indexOf(b))) [a, b] = [b, a]; // "curva del 50 al 38"
+    if (num) {
+      if (+b <= +a || +b - +a > 40) continue;
+      // la curva sigue los talles de la categoría: el calzado va de uno en uno, el resto de dos en dos
+      const mod = buscarModelos(t).filter((x) => x.s < m.index).pop() || buscarModelos(t)[0], cat = catDeNombre(antes) || (mod ? catDe(mod.p) : '') || catDeNombre(t);
+      const paso = (cat ? cat === 'Calzado' : +b <= 46) || (+b - +a) % 2 ? 1 : 2;
+      for (let k = +a; k <= +b; k += paso) ts.push(String(k));
+    } else { const i = ORDEN_T.indexOf(a), j = ORDEN_T.indexOf(b); if (i < 0 || j <= i) continue; ts = ORDEN_T.slice(i, j + 1); }
+    if (!n) continue;
+    ts.forEach((x) => pares.push({ talle: x, cant: n, s: m.index, e: m.index + m[0].length, solo: !hay && n === 1 }));
+    desde = m.index + m[0].length;
+  }
+  pares.forEach((p) => { t = blank(t, p.s, p.e); });
+  if (pares.length) t = t.replace(/\b(\d{1,2}\s+)?(doble\s+)?curvas?\b(\s+(de talles?|completas?|enteras?|dobles?)\b)?/g, (x) => ' '.repeat(x.length));
+  return { pares, t };
+}
 // Talles sin cantidad: "campera polar S, M, L" o "campera trucker L" = 1 de cada uno
 function conSolos(texto) {
   const t = conNumeros(norm(texto));
@@ -135,8 +164,6 @@ function solosDe(t, hayPares) {
   const out = [], poner = (talle, s, e) => out.push({ talle, cant: 1, s, e, solo: true });
   const L = '(?:[2-6]xl|x{0,6}[sml])', a = '(?<![a-z0-9ñ/-])', z = '(?![a-z0-9ñ/])'; let m;
   t = t.replace(/\b\d+\s*(-|al?|hasta)\s*\d+\b/g, (x) => ' '.repeat(x.length)); // "38 al 54" no dice cuáles hay
-  const rango = new RegExp('(?:\\bdel?\\s+|' + a + ')(' + L + ')\\s*(?:-|al?|hasta)\\s*(?:el\\s+|la\\s+)?(' + L + ')' + z, 'g'); // "S al XXL"
-  while ((m = rango.exec(t))) { const i = ORDEN_T.indexOf(canonTalle(m[1])), j = ORDEN_T.indexOf(canonTalle(m[2])); if (i >= 0 && j > i) { const s = m.index, e = s + m[0].length; for (let k = i; k <= j; k++) poner(ORDEN_T[k], s, e); t = blank(t, s, e); } }
   const sep = '(?:\\s*[,;/-]\\s*|\\s+y\\s+|[ \\t]+)';
   const lista = (T, min, ok) => { const re = new RegExp('(?<![a-z0-9ñ])' + T + '(?:' + sep + T + ')*(?![a-z0-9ñ])', 'g'), uno = new RegExp('(?<![a-z0-9ñ])' + T + '(?![a-z0-9ñ])', 'g');
     while ((m = re.exec(t))) { const ts = [...m[0].matchAll(uno)]; if (ts.length >= min || ok(m[0], t.slice(m.index + m[0].length))) ts.forEach((x) => poner(canonTalle(x[0]), m.index + x.index, m.index + x.index + x[0].length)); } };
@@ -175,6 +202,7 @@ function segmentos(texto) { // "entraron 3 fortrack 42, 2 fortrack 44 y 4 fortra
   const ms = seg.map(([s]) => s.match(re)); if (!ms.length || !ms.every(Boolean)) return null;
   const dato = ms.map((m) => ({ cant: +m[m.length - 3], nom: m[m.length - 2], talle: canonTalle(m[m.length - 1]) }));
   if (!dato.every((d) => palabras(d.nom).join(' ') === palabras(dato[0].nom).join(' '))) return null;
+  if (dato.some((d) => /(^|\s)(\d+|x*[sml]|\dxl)\s+(al?|hasta)(\s+el)?$/.test(d.nom))) return null; // "3 pantalón del 38 al 50"
   const i = seg[0][1] + seg[0][0].indexOf(dato[0].nom);
   return { nombre: limpiarNombre(texto.slice(i, i + dato[0].nom.length)), pares: dato };
 }
@@ -376,6 +404,8 @@ function interpretar(original) {
   else if (has(/efectivo|contado|cash/)) r.pago = 'Efectivo';
 
   // ----- artículos, talles y cantidades -----
+  let msCurva = null;
+  if (/\bcurvas?\b/.test(t) && buscarModelos(t).length === 1) { const cv = curvas(t, original); if (cv.pares.length) { msCurva = cv.pares; t = cv.t; } }
   const ms = buscarModelos(t);
   const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   ms.forEach((mo, i) => {
@@ -383,8 +413,8 @@ function interpretar(original) {
     const T = tallesDe(mo.p), unico = sinTalle(mo.p);
     const alt = T.map((x) => escRe(norm(x))).sort((x, y) => y.length - x.length).join('|');
     const canon = (x) => T.find((y) => norm(y) === x) || x;
-    const pares = []; let mm;
-    if (!unico) {
+    const pares = msCurva && !unico ? msCurva.map((x) => ({ talle: x.talle, cant: x.cant })) : []; let mm;
+    if (!unico && !pares.length) {
       const reP = new RegExp('(\\d+)\\s*(?:pares?\\s*|unidades?\\s*)?(?:del|de|en|talle|t\\.?|nro|n°|numero|#)\\s*(' + alt + ')(?![a-z0-9ñ])', 'g');
       while ((mm = reP.exec(despues))) pares.push({ talle: canon(mm[2]), cant: +mm[1] });
       const reX = new RegExp('(?<![a-z0-9ñ])(' + alt + ')\\s*[x/]\\s*(\\d+)\\b', 'g');
@@ -627,7 +657,7 @@ function responderConsulta(r) {
 }
 
 // ---------- Chat ----------
-const EJEMPLOS = '👖 Artículo con talles (si no existe lo crea): "pantalón fortrack jean 42/3, 44/2, 46/3" (talle/cantidad) · "campera polar negra S, M, L" (1 de cada talle). Podés pegar una lista, un artículo por renglón\n🛒 Ventas: "vendí 2 bolt 42 a Juan 85000" · "vendí 3 remeras M y 2 gorras a Pedro" · "Juan me pagó"\n📝 Presupuestos: "presupuesto para Constructora Andes: 10 bolt 42 y 20 remeras L"\n📥 Stock: "entraron 10 xr 40 y 5 xr 41" · "salieron 2 bolt 41 rotos" · "conté 6 bolt 42" · "borrar stock de bolt" · "borrar artículo bolt"\n🏷️ Artículos y precios: "bolt costo 30000 precio 55000" · "nuevo artículo Remera azul precio 15000"\n📦 Muestras: "dejé muestra high boots 43 a Constructora Andes" · "busqué la muestra de Andes"\n🤝 Préstamos: "le presté una campera a Pedro hasta el viernes" · "Pedro me devolvió la campera"\n🧾 Facturas: "factura de Ringo 500000 vence el 30" · "pagué la factura de Ringo" · el 📎 guarda la foto\n💸 Plata: "gasté 20000 de nafta" · "invertí 100000 en estanterías"\n📅 Calendario: "el lunes a las 10 entregar a obra Pérez en rojo" · "listo la entrega de Pérez"\n❓ Preguntas: "¿cuánto hay de bolt?" · "¿cuánto vendí este mes?" · "¿qué debo?" · "¿quién me debe?" · "¿qué presté?"';
+const EJEMPLOS = '👖 Artículo con talles (si no existe lo crea): "pantalón fortrack jean 42/3, 44/2, 46/3" (talle/cantidad) · "campera polar negra S, M, L" (1 de cada talle) · "pantalón azul curva del 38 al 50" (1 de cada talle, del primero al último). Podés pegar una lista, un artículo por renglón\n🛒 Ventas: "vendí 2 bolt 42 a Juan 85000" · "vendí 3 remeras M y 2 gorras a Pedro" · "Juan me pagó"\n📝 Presupuestos: "presupuesto para Constructora Andes: 10 bolt 42 y 20 remeras L"\n📥 Stock: "entraron 10 xr 40 y 5 xr 41" · "salieron 2 bolt 41 rotos" · "conté 6 bolt 42" · "borrar stock de bolt" · "borrar artículo bolt"\n🏷️ Artículos y precios: "bolt costo 30000 precio 55000" · "nuevo artículo Remera azul precio 15000"\n📦 Muestras: "dejé muestra high boots 43 a Constructora Andes" · "busqué la muestra de Andes"\n🤝 Préstamos: "le presté una campera a Pedro hasta el viernes" · "Pedro me devolvió la campera"\n🧾 Facturas: "factura de Ringo 500000 vence el 30" · "pagué la factura de Ringo" · el 📎 guarda la foto\n💸 Plata: "gasté 20000 de nafta" · "invertí 100000 en estanterías"\n📅 Calendario: "el lunes a las 10 entregar a obra Pérez en rojo" · "listo la entrega de Pérez"\n❓ Preguntas: "¿cuánto hay de bolt?" · "¿cuánto vendí este mes?" · "¿qué debo?" · "¿quién me debe?" · "¿qué presté?"';
 const AYUDA = 'No entendí bien 🤔. Podés escribirme cosas así:\n' + EJEMPLOS + '\nO elegí qué querés cargar:';
 const ELEGIR = { // cuando hay que elegir sobre cuál registro actuar
   cobro: { key: 'ventaId', lista: () => meDeben(), get: (id) => state.ventas.find((x) => x.id === id), nom: (x) => x.cliente, lbl: (x) => `${x.cliente || 'Sin nombre'} · ${fmtDateC(x.fecha)} · debe ${fmtMoney(pendiente(x))}`, q: '¿Cuál te pagaron?', nada: 'No hay ventas a cuenta pendientes de cobro.' },
@@ -657,6 +687,9 @@ function procesarMensaje(txt) {
 }
 function procesarUno(txt) {
   const r = revisar(interpretar(txt));
+  if (/\bcurvas?\b/.test(norm(txt)) && (!r.tipo || r.tipo === 'modelo' || r.tipo === 'entrada') && !leerCurva(txt).pares.length) {
+    chatPush({ de: 'app', texto: '¿La curva va de qué talle a qué talle? Escribila así: "pantalón azul curva del 38 al 50" o "remera azul curva del S al XXL".', original: txt }); return;
+  }
   if (!r.tipo) { chatPush({ de: 'app', texto: AYUDA, botones: 'menu', original: txt }); return; }
   if (r.tipo === 'ayuda') { chatPush({ de: 'app', texto: 'Podés pedirme todo lo que hace la app, escribiendo o dictando:\n' + EJEMPLOS + '\nSi me equivoco, tocá ↩️ Deshacer.', original: txt }); return; }
   if (r.tipo === 'consulta') { chatPush({ de: 'app', texto: responderConsulta(r) || AYUDA, botones: responderConsulta(r) ? '' : 'menu', original: txt }); return; }
