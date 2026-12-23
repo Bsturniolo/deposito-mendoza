@@ -37,8 +37,9 @@ function buscarModelos(t) { // -> [{p, s, e}] sin superponerse
 // Si el artículo no existe lo crea; si existe le suma el stock.
 const RE_T = '(?:1[5-9]|[2-6]\\d|[2-5]xl|x{0,4}[sml])'; // talle: 15 a 69, o S, M, L, XL, 2XL...
 const CAT_PAL = { 'Pantalón': 'pantalon jean gean cargo bombacha jogging bermuda babucha short', 'Remera': 'remera musculosa', 'Chomba': 'chomba polo', 'Camisa': 'camisa', 'Campera': 'campera parka rompeviento', 'Buzo': 'buzo canguro', 'Gorra': 'gorra gorro', 'Guantes': 'guante', 'Calzado': 'calzado zapato zapatilla botin bota borcego borceguies zueco' };
-const RE_NO_CARGA = /\b(vendi|vendimos|vendio|vendele|venta a|se llev|preste|prestamos|muestra|deje|dejamos|presupuest|cotiz|factura|boleta|compre\b|compramos|compra de|sali|saque|sacamos|retir|rot[oa]s?\b|falla|mande|envie|devolv|devuelv|gast|invert|pague|pagamos|pago\b|cobr|conte\b|contamos|corregi|ajust|en realidad|quedan|record|acordate|anota|agenda|tengo que|hay que|turno|reunion|visit|llamar|entreg|ir a|pasar por|vence|pedido|pidi|piden|necesit|falta|encarg|reserv|quiere|cambi)/;
+const RE_NO_CARGA = /\b(borra(r|me)?\b|borre\b|elimin|vendi|vendimos|vendio|vendele|venta a|se llev|preste|prestamos|muestra|deje|dejamos|presupuest|cotiz|factura|boleta|compre\b|compramos|compra de|sali|saque|sacamos|retir|rot[oa]s?\b|falla|mande|envie|devolv|devuelv|gast|invert|pague|pagamos|pago\b|cobr|conte\b|contamos|corregi|ajust|en realidad|quedan|record|acordate|anota|agenda|tengo que|hay que|turno|reunion|visit|llamar|entreg|ir a|pasar por|vence|pedido|pidi|piden|necesit|falta|encarg|reserv|quiere|cambi)/;
 const RE_BORRAR = /\b(borr\w*|elimin\w*|vaci\w*|limpi\w*)\s+(todo\s+)?(el\s+)?stock\b|\b(dej\w*|pon\w*)\s+en\s+(cero|0)\s+(el\s+)?stock\b/;
+const RE_BORRAR_ART = /^\s*(?:borra(?:r|me)?|borre|elimina(?:r|me)?)\s+(?!.*\b(?:ventas?|facturas?|boletas?|muestras?|gastos?|pagos?|cobros?|clientes?|pedidos?|presupuestos?|prestamos?|recordatorios?|eventos?|mensajes?|chat)\b)(?:(?:el|la|los|las|un|una)\s+)?(?:(articulos?|productos?|modelos?)\b\s*)?/;
 const RE_ENTRO = /\b(entr(o|aron|ada)|lleg(o|aron)|ingres(o|aron|amos)|recib(i|imos))\b/;
 const RE_CREAR = '(?:agrega|agregame|agregar|agregamos|agregue|agregale|crea|creame|crear|carga|cargame|cargar|cargue|cargamos|suma|sumar|sumale|pone|poner|poneme)';
 const RE_NUEVO = new RegExp('^\\s*(?:' + RE_CREAR + '\\s+(?:(?:un|una|1|el|la)\\s+)?(?:nuev[oa]s?\\s+)?|(?:(?:un|una|1)\\s+)?nuev[oa]s?\\s+)'); // "nuevo pantalón X", "creá una remera X"
@@ -260,6 +261,14 @@ function procesarBorrarStock(txt, id) { // "borrar stock de fortrack" · "borrar
   if (!items.length) return di(`${que} ya estaba sin stock.`);
   di(`🗑️ Borré el stock de ${que}: ${items.map((i) => tl(i.talle) ? `${i.talle} (${i.cant})` : `${i.cant} unidades`).join(', ')}. Quedó en cero. El artículo sigue cargado.`, { deshacer: { k: 'stock', items, signo: -1 } });
 }
+function procesarBorrarArticulo(txt) { // "borrar artículo pantalón fortrack": se confirma con un botón
+  const di = (texto, mas) => chatPush(Object.assign({ de: 'app', texto, original: txt }, mas));
+  const m = norm(txt).match(RE_BORRAR_ART), nombre = limpiarNombre(txt.slice(m[0].length));
+  if (!nombre) return di('¿Qué artículo borro? Escribime por ejemplo: "borrar artículo pantalón fortrack".');
+  const q = parecidos(nombre), l = (q.iguales.length ? q.iguales : q.dudosos).slice(0, 8);
+  if (!l.length) return di(`No encontré el artículo "${nombre}". Fijate cómo está escrito en Artículos. Si querés borrar solo un talle: "borrar stock de bolt talle 42".`);
+  di(l.length === 1 ? avisoBorrarArticulo(l[0]) + '\n¿Lo borro?' : '¿Cuál artículo borro?', { carga: { ids: l.map((x) => x.id), borrarArt: true } });
+}
 function sinPares(txt) { let s = txt; leerCurva(txt).pares.forEach((p) => { s = blank(s, p.s, p.e); }); return s; }
 
 // ---------- Interpretar ----------
@@ -278,6 +287,7 @@ function interpretar(original) {
   const prestados = () => state.eventos.filter((e) => e.tipo === 'prestamo' && !e.hecho);
   const carga = leerCarga(original);
   if (!pregunta && RE_BORRAR.test(t)) r.tipo = 'borrarStock';
+  else if (!pregunta && RE_BORRAR_ART.test(t)) r.tipo = 'borrarArticulo';
   else if (carga) { r.tipo = 'carga'; r.carga = carga; }
   else if (/^\s*(ayuda|que (podes|puedo|sabes) (hacer|pedir(te)?|escribir)|como (se usa|funciona|te uso))/.test(t)) r.tipo = 'ayuda';
   else if (!pregunta && has(/\b(preste|prestamos|deje prestad)/)) { r.tipo = 'evento'; r.prestamo = true; }
@@ -543,6 +553,7 @@ function deshacer(d) {
   else if (d.k === 'precio') d.prev.forEach((x) => { const p = prod(x.id); if (p) { if ((p.precio || 0) !== x.precio) registrar('Cambio de precio', p.nombre + ' (se deshizo el mensaje)', fmtMoney(p.precio || 0), fmtMoney(x.precio)); if ((p.costo || 0) !== x.costo) registrar('Cambio de costo', p.nombre + ' (se deshizo el mensaje)', fmtMoney(p.costo || 0), fmtMoney(x.costo)); p.costo = x.costo; p.precio = x.precio; } });
   else if (d.k === 'presupuesto') state.presupuestos = state.presupuestos.filter((x) => x.id !== d.id);
   else if (d.k === 'modelo') state.productos = state.productos.filter((x) => x.id !== d.id);
+  else if (d.k === 'articuloBorrado') { if (!prod(d.p.id)) { state.productos.push(JSON.parse(JSON.stringify(d.p))); registrar('Artículo recuperado', d.p.nombre); } }
   else if (d.k === 'varios') d.l.slice().reverse().forEach(deshacer);
   else if (d.k === 'cargaNueva') {
     if (d.inv) state.movimientos = state.movimientos.filter((x) => x.id !== d.inv);
@@ -586,7 +597,7 @@ function responderConsulta(r) {
 }
 
 // ---------- Chat ----------
-const EJEMPLOS = '👖 Artículo con talles (si no existe lo crea): "pantalón fortrack jean 42/3, 44/2, 46/3" (talle/cantidad)\n🛒 Ventas: "vendí 2 bolt 42 a Juan 85000" · "vendí 3 remeras M y 2 gorras a Pedro" · "Juan me pagó"\n📝 Presupuestos: "presupuesto para Constructora Andes: 10 bolt 42 y 20 remeras L"\n📥 Stock: "entraron 10 xr 40 y 5 xr 41" · "salieron 2 bolt 41 rotos" · "conté 6 bolt 42" · "borrar stock de bolt"\n🏷️ Artículos y precios: "bolt costo 30000 precio 55000" · "nuevo artículo Remera azul precio 15000"\n📦 Muestras: "dejé muestra high boots 43 a Constructora Andes" · "busqué la muestra de Andes"\n🤝 Préstamos: "le presté una campera a Pedro hasta el viernes" · "Pedro me devolvió la campera"\n🧾 Facturas: "factura de Ringo 500000 vence el 30" · "pagué la factura de Ringo" · el 📎 guarda la foto\n💸 Plata: "gasté 20000 de nafta" · "invertí 100000 en estanterías"\n📅 Calendario: "el lunes a las 10 entregar a obra Pérez en rojo" · "listo la entrega de Pérez"\n❓ Preguntas: "¿cuánto hay de bolt?" · "¿cuánto vendí este mes?" · "¿qué debo?" · "¿quién me debe?" · "¿qué presté?"';
+const EJEMPLOS = '👖 Artículo con talles (si no existe lo crea): "pantalón fortrack jean 42/3, 44/2, 46/3" (talle/cantidad)\n🛒 Ventas: "vendí 2 bolt 42 a Juan 85000" · "vendí 3 remeras M y 2 gorras a Pedro" · "Juan me pagó"\n📝 Presupuestos: "presupuesto para Constructora Andes: 10 bolt 42 y 20 remeras L"\n📥 Stock: "entraron 10 xr 40 y 5 xr 41" · "salieron 2 bolt 41 rotos" · "conté 6 bolt 42" · "borrar stock de bolt" · "borrar artículo bolt"\n🏷️ Artículos y precios: "bolt costo 30000 precio 55000" · "nuevo artículo Remera azul precio 15000"\n📦 Muestras: "dejé muestra high boots 43 a Constructora Andes" · "busqué la muestra de Andes"\n🤝 Préstamos: "le presté una campera a Pedro hasta el viernes" · "Pedro me devolvió la campera"\n🧾 Facturas: "factura de Ringo 500000 vence el 30" · "pagué la factura de Ringo" · el 📎 guarda la foto\n💸 Plata: "gasté 20000 de nafta" · "invertí 100000 en estanterías"\n📅 Calendario: "el lunes a las 10 entregar a obra Pérez en rojo" · "listo la entrega de Pérez"\n❓ Preguntas: "¿cuánto hay de bolt?" · "¿cuánto vendí este mes?" · "¿qué debo?" · "¿quién me debe?" · "¿qué presté?"';
 const AYUDA = 'No entendí bien 🤔. Podés escribirme cosas así:\n' + EJEMPLOS + '\nO elegí qué querés cargar:';
 const ELEGIR = { // cuando hay que elegir sobre cuál registro actuar
   cobro: { key: 'ventaId', lista: () => meDeben(), get: (id) => state.ventas.find((x) => x.id === id), nom: (x) => x.cliente, lbl: (x) => `${x.cliente || 'Sin nombre'} · ${fmtDateC(x.fecha)} · debe ${fmtMoney(pendiente(x))}`, q: '¿Cuál te pagaron?', nada: 'No hay ventas a cuenta pendientes de cobro.' },
@@ -623,6 +634,7 @@ function procesarUno(txt) {
     chatPush({ de: 'app', texto: E.q, elegir: { tipo: r.tipo, ids: (cand.length ? cand : lista).slice(0, 8).map((x) => x.id) }, original: txt });
     return;
   }
+  if (r.tipo === 'borrarArticulo') { procesarBorrarArticulo(txt); return; }
   if (r.tipo === 'borrarStock') { procesarBorrarStock(txt); return; }
   if (r.tipo === 'carga' && !r.falta.length) { procesarCarga(txt, r); return; }
   if (!r.falta.length) { const res = ejecutar(r); chatPush({ de: 'app', texto: res.txt, deshacer: res.deshacer, presuId: res.presuId || '', original: txt }); return; }
@@ -666,7 +678,7 @@ function burbuja(m) {
   if (m.botones === 'menu' && !m.usado) extra = `<div class="row">${[['venta', '🛒 Venta'], ['entrada', '📥 Entró'], ['salida', '📤 Salió'], ['muestra', '📦 Muestra'], ['gasto', '💸 Gasto'], ['factura', '🧾 Factura'], ['prestamo', '🤝 Presté'], ['presupuesto', '📝 Presupuesto'], ['evento', '📅 Recordatorio']].map(([k, l]) => `<button class="sm" data-act="chatMenu" data-id="${m.id}|${k}">${l}</button>`).join('')}</div>`;
   if (m.carga && !m.usado && !m.deshecho && m.estado !== 'descartado') {
     const b = (v, l) => `<button class="sm" data-act="chatCarga" data-id="${esc(m.id + '|' + v)}">${esc(l)}</button>`;
-    extra += `<div class="row mt">${(m.carga.ids || []).map(prod).filter(Boolean).map((p) => b('id:' + p.id, 'Es ' + artLbl(p))).join('')}${m.carga.nuevo ? b('nuevo:', '➕ Crear uno nuevo') : ''}${(m.carga.cats || []).map((c) => b('cat:' + c, c)).join('')}${m.deshacer ? '' : `<button class="sm" data-act="chatDescartar" data-id="${m.id}">Descartar</button>`}</div>`;
+    extra += `<div class="row mt">${(m.carga.ids || []).map(prod).filter(Boolean).map((p) => b('id:' + p.id, (m.carga.borrarArt ? '🗑️ Borrar ' : m.carga.borrar ? '' : 'Es ') + artLbl(p))).join('')}${m.carga.nuevo ? b('nuevo:', '➕ Crear uno nuevo') : ''}${(m.carga.cats || []).map((c) => b('cat:' + c, c)).join('')}${m.deshacer ? '' : `<button class="sm" data-act="chatDescartar" data-id="${m.id}">Descartar</button>`}</div>`;
   }
   if (m.elegir && !m.usado) {
     const E = ELEGIR[m.elegir.tipo]; const lst = m.elegir.ids.map((id) => E.get(id)).filter(Boolean);
@@ -701,6 +713,11 @@ Object.assign(ACTS, {
   chatCarga: (v) => {
     const i = v.indexOf('|'), m = chatMsg(v.slice(0, i)); if (!m || m.usado || m.deshecho) return;
     const op = v.slice(i + 1), k = op.slice(0, op.indexOf(':')), x = op.slice(op.indexOf(':') + 1), r = interpretar(m.original);
+    if (m.carga.borrarArt) {
+      const p = prod(x); m.usado = true; chatScroll = true;
+      if (p) { borrarArticulo(p); chatPush({ de: 'app', texto: `🗑️ Borré el artículo ${p.nombre}. Si te equivocaste, tocá Deshacer y vuelve con su stock.`, deshacer: { k: 'articuloBorrado', p: JSON.parse(JSON.stringify(p)) }, original: m.original }); }
+      commit(); return;
+    }
     if (m.carga.borrar) { m.usado = true; procesarBorrarStock(m.original, x); chatScroll = true; commit(); return; }
     if (k === 'cat') { // ya está guardado: solo se le pone la categoría
       const p = prod(m.carga.prodId); m.usado = true; if (p) { p.categoria = x; p.tallesDef = tallesPara(x, Object.keys(p.talles || {})); m.texto = m.texto.replace(/\nNo reconocí la categoría.*$/, '') + '\n👍 Categoría: ' + x + '.'; }

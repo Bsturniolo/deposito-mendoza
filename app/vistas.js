@@ -136,7 +136,7 @@ function prodVer(id, todo) {
     </div>
     <div class="curva">${tallesDe(p).map((t) => { const n = stockT(p, t); return `<label>${esc(curvaLbl(t))}<input readonly value="${n}" class="${n > 0 ? 'has' : ''}" style="${n <= 0 ? 'color:var(--out)' : ''}"></label>`; }).join('')}</div>
     <p class="b mt">Total: ${stockTotal(p)} unidades</p>
-    <div class="row"><button class="pri" id="pvIn">📥 Entró</button><button id="pvOut">📤 Salió</button><button id="pvCont">🔢 Contar stock</button><button id="pvEd">✏️ Editar artículo</button>${tallesDe(p).some((t) => stockT(p, t)) ? '<button class="danger" id="pvCero">🗑️ Borrar stock</button>' : ''}</div>
+    <div class="row"><button class="pri" id="pvIn">📥 Entró</button><button id="pvOut">📤 Salió</button><button id="pvCont">🔢 Contar stock</button><button id="pvEd">✏️ Editar artículo</button>${tallesDe(p).some((t) => stockT(p, t)) ? '<button class="danger" id="pvCero">🗑️ Borrar stock</button>' : ''}<button class="danger" id="pvBorrar">🗑️ Borrar artículo</button></div>
     ${todo ? '' : precioHistHTML(p)}
     <h2>${todo ? 'Todos los movimientos' : 'Últimos movimientos'}</h2>${movs.length ? `<div class="list">${movs.map(({ m, saldo }) => `<div class="li"><div class="m"><b>${esc(m.motivo)}</b><span>${fmtDate(m.fecha)}${tl(m.talle) ? ' · talle ' + esc(m.talle) : ''}${m.quien ? ' · ' + esc(nombreDe(m.quien)) : ''}</span></div><div class="s"><span class="pill ${m.cant > 0 ? 'in' : 'out'}">${m.cant > 0 ? '+' : ''}${m.cant}</span><span class="small muted saldo">quedan ${saldo}</span></div></div>`).join('')}</div>${!todo && hist.length > movs.length ? `<button class="sm mt" id="pvTodo">Ver los ${hist.length} movimientos</button>` : ''}` : '<div class="empty">Sin movimientos todavía.</div>'}
     <div class="modal-actions"><button data-act="close">Cerrar</button></div>`, (box) => {
@@ -145,6 +145,7 @@ function prodVer(id, todo) {
     $('#pvCont', box).onclick = () => contarForm(id);
     $('#pvEd', box).onclick = () => prodForm(id);
     const pc = $('#pvCero', box); if (pc) pc.onclick = () => confirmBox(`Se borra todo el stock de ${p.nombre} (${stockTotal(p)} unidades) y queda en cero. El artículo, sus precios y las ventas no se tocan.`, () => { borrarStock(p); commit(); toast('Stock borrado'); prodVer(id); }, 'Borrar stock');
+    $('#pvBorrar', box).onclick = () => confirmarBorrarArticulo(p);
     const vt = $('#pvTodo', box); if (vt) vt.onclick = () => prodVer(id, true);
   });
 }
@@ -195,9 +196,19 @@ function prodForm(id, pre, onSaved) {
       }
       closeModal(); commit(); toast(isNew ? 'Artículo guardado' : 'Cambios guardados'); if (onSaved) onSaved(rec);
     };
-    const d = $('#pfDel', box); if (d) d.onclick = () => confirmBox(`Se borra el artículo ${p.nombre}. Las ventas viejas quedan registradas.`, () => { registrar('Artículo borrado', p.nombre + (stockTotal(p) ? ` (tenía ${stockTotal(p)} unidades)` : '')); state.productos = state.productos.filter((x) => x.id !== id); commit(); toast('Artículo borrado'); }, 'Borrar');
+    const d = $('#pfDel', box); if (d) d.onclick = () => confirmarBorrarArticulo(p);
   });
 }
+// Las ventas, compras y muestras guardan el nombre y el precio, así que siguen completas aunque se borre el artículo
+function borrarArticulo(p) {
+  registrar('Artículo borrado', p.nombre + (stockTotal(p) ? ` (tenía ${stockTotal(p)} unidades)` : ''));
+  state.productos = state.productos.filter((x) => x.id !== p.id);
+}
+function avisoBorrarArticulo(p) {
+  const usa = (x) => (x.items || []).some((i) => i.productoId === p.id), n = muestrasAfuera().filter(usa).length, ped = state.pedidos.filter((x) => ['abierto', 'parcial'].includes(estadoPedido(x)) && usa(x)).length;
+  return `Se borra el artículo ${p.nombre}${stockTotal(p) ? ' con sus ' + stockTotal(p) + ' unidades de stock' : ''}. Las ventas viejas quedan registradas.` + (n ? ` Ojo: hay ${n === 1 ? 'una muestra' : n + ' muestras'} afuera de este artículo.` : '') + (ped ? ` Ojo: está en ${ped === 1 ? 'un pedido' : ped + ' pedidos'} sin terminar de entregar.` : '');
+}
+const confirmarBorrarArticulo = (p) => confirmBox(avisoBorrarArticulo(p), () => { borrarArticulo(p); closeModal(); commit(); toast('Artículo borrado'); }, 'Borrar artículo');
 function borrarStock(p, soloTalles) { // deja en cero el stock (todos los talles o algunos) y lo anota en el historial
   const items = tallesDe(p).filter((t) => stockT(p, t) && (!soloTalles || !soloTalles.length || soloTalles.includes(t))).map((t) => ({ productoId: p.id, nombre: p.nombre, talle: t, cant: stockT(p, t) }));
   if (items.length) { registrar('Stock borrado', p.nombre + ': ' + items.map((i) => tl(i.talle) ? `${i.talle} (${i.cant})` : `${i.cant} unidades`).join(', ')); moverStock(items, -1, 'Se borró el stock'); }
