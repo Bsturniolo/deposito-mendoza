@@ -33,12 +33,237 @@ function buscarModelos(t) { // -> [{p, s, e}] sin superponerse
   return out;
 }
 
+// ---------- Cargar un artículo con sus talles: "pantalón fortrack jean 42/3, 44/2" ----------
+// Si el artículo no existe lo crea; si existe le suma el stock.
+const RE_T = '(?:1[5-9]|[2-6]\\d|[2-5]xl|x{0,4}[sml])'; // talle: 15 a 69, o S, M, L, XL, 2XL...
+const CAT_PAL = { 'Pantalón': 'pantalon jean gean cargo bombacha jogging bermuda babucha short', 'Remera': 'remera musculosa', 'Chomba': 'chomba polo', 'Camisa': 'camisa', 'Campera': 'campera parka rompeviento', 'Buzo': 'buzo canguro', 'Gorra': 'gorra gorro', 'Guantes': 'guante', 'Calzado': 'calzado zapato zapatilla botin bota borcego borceguies zueco' };
+const RE_NO_CARGA = /\b(vendi|vendimos|vendio|vendele|venta a|se llev|preste|prestamos|muestra|deje|dejamos|presupuest|cotiz|factura|boleta|compre\b|compramos|compra de|sali|saque|sacamos|retir|rot[oa]s?\b|falla|mande|envie|devolv|devuelv|gast|invert|pague|pagamos|pago\b|cobr|conte\b|contamos|corregi|ajust|en realidad|quedan|record|acordate|anota|agenda|tengo que|hay que|turno|reunion|visit|llamar|entreg|ir a|pasar por|vence|pedido|pidi|piden|necesit|falta|encarg|reserv|quiere|cambi)/;
+const RE_BORRAR = /\b(borr\w*|elimin\w*|vaci\w*|limpi\w*)\s+(todo\s+)?(el\s+)?stock\b|\b(dej\w*|pon\w*)\s+en\s+(cero|0)\s+(el\s+)?stock\b/;
+const RE_ENTRO = /\b(entr(o|aron|ada)|lleg(o|aron)|ingres(o|aron|amos)|recib(i|imos))\b/;
+const RE_CREAR = '(?:agrega|agregame|agregar|agregamos|agregue|agregale|crea|creame|crear|carga|cargame|cargar|cargue|cargamos|suma|sumar|sumale|pone|poner|poneme)';
+const RE_NUEVO = new RegExp('^\\s*(?:' + RE_CREAR + '\\s+(?:(?:un|una|1|el|la)\\s+)?(?:nuev[oa]s?\\s+)?|(?:(?:un|una|1)\\s+)?nuev[oa]s?\\s+)'); // "nuevo pantalón X", "creá una remera X"
+const conNumeros = (t) => t.replace(/\bmedia docena\b/g, (m) => '6'.padEnd(m.length)).replace(/\b(un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|docena)\b/g, (w) => String(NUMS[w]).padEnd(w.length));
+
+// Comparar palabras aunque estén mal escritas (gean/jean, fortrak/fortrack, plurales)
+function fon(w) {
+  w = norm(w).replace(/[^a-z0-9ñ]/g, ''); if (/\d/.test(w)) return w.replace(/^0+(?=\d)/, '');
+  const largo = w.length > 3;
+  w = w.replace(/g(?=[ei])/g, 'j').replace(/v/g, 'b').replace(/c(?=[ei])/g, 's').replace(/z/g, 's').replace(/ll/g, 'y').replace(/ck|qu|k/g, 'c').replace(/ch/g, '#').replace(/h/g, '').replace(/#/g, 'ch').replace(/(.)\1+/g, '$1');
+  return largo ? w.replace(/s$/, '').replace(/e$/, '') : w;
+}
+function unError(a, b) { // a lo sumo una letra cambiada, de más, de menos o dos dadas vuelta
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1) || a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+const mismaPal = (a, b) => a === b || !/\d/.test(a + b) && Math.min(a.length, b.length) >= 5 && unError(a, b);
+const palabras = (s) => norm(s).split(/[^a-z0-9ñ]+/).filter((w) => w && !/^(de|del|la|el|los|las|con|para|y)$/.test(w)).map(fon).filter(Boolean);
+function catDeNombre(nombre) { // categoría según las palabras del nombre ('' si no se sabe)
+  const pal = Object.entries(CAT_PAL).map(([c, l]) => [c, l.split(' ').map(fon)]);
+  [...new Set(state.productos.map(catDe))].forEach((c) => { if (!CATEG[c]) { const w = palabras(c); if (w.length === 1) pal.push([c, w]); } });
+  const ws = palabras(nombre);
+  for (const ok of [(a, b) => a === b, mismaPal]) for (const w of ws) { const f = pal.find(([, l]) => l.some((x) => ok(w, x))); if (f) return f[0]; }
+  return '';
+}
+function tallesDeCat(c) {
+  if (c === 'Calzado') return state.config.talles || '35-45';
+  if (CATEG[c]) return CATEG[c];
+  const p = state.productos.find((x) => !x.archivado && catDe(x) === c && x.tallesDef); return p ? p.tallesDef : TU;
+}
+function tallesPara(cat, usados) { // los de la categoría más los que vinieron en el mensaje
+  const def = tallesDeCat(cat), base = parseTalles(def);
+  if (usados.every((x) => base.includes(x))) return def;
+  if (!usados.some((x) => base.includes(x)) && !(cat === 'Calzado' && usados.every((x) => /^\d+$/.test(x)))) return usados.every((x) => parseTalles(ROPA).includes(x)) ? ROPA : usados.join(',');
+  const orden = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL'], val = (x) => /^\d+$/.test(x) ? +x : 1000 + orden.indexOf(x);
+  return [...new Set(base.concat(usados))].sort((a, b) => val(a) - val(b)).join(',');
+}
+const canonTalle = (x) => { x = x.toUpperCase(); const m = x.match(/^([2-5])XL$/); return m ? 'X'.repeat(+m[1]) + 'L' : x; };
+
+function limpiarNombre(s) { // saca "nuevo artículo", "entraron", "talles", signos sueltos...
+  const sacar = (re) => { let m; while ((m = norm(s).match(re)) && m[0]) s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); };
+  sacar(/\b(talles?|cantidad(es)?|cant|pares?|unidades?|stock|c\/u|cada uno)\b/);
+  sacar(/[,;:=()/$]|\s[.*-]+(?=\s|$)|\.+\s*$/);
+  s = s.replace(/\s+/g, ' ').trim();
+  const ini = new RegExp('^(?:[.*-]+|(?:hola|buen dia|buenas|por favor|nuev[oa]s?|' + RE_CREAR + '|entr(?:o|aron|ada)|lleg(?:o|aron)|ingres(?:o|aron|amos)|recib(?:i|imos)|articulos?|modelos?|productos?|que se llama|llamado|hoy|ayer|de|del|al|el|la|los|las|un|una|con|y|a|t)(?![a-z0-9ñ]))\\s*');
+  let m; while ((m = norm(s).match(ini))) s = s.slice(m[0].length);
+  while ((m = norm(s).match(/(^|\s+)(y|de|del|con|en|a|t|hoy|ayer|por favor|gracias)$/))) s = s.slice(0, m.index);
+  return s.trim();
+}
+function nombreProlijo(n) {
+  if (n === n.toLowerCase() || n === n.toUpperCase()) n = n.toLowerCase().replace(/\S+/g, (w) => /^(de|del|con|para|y|la|el)$/.test(w) ? w : w[0].toUpperCase() + w.slice(1));
+  return n.split(' ').map((w, i) => {
+    if (/^(gean|yean|jaen)s?$/i.test(w)) return 'Jean';
+    const c = i === 0 && !/\d/.test(w) && Object.keys(CATEG).find((x) => !['Otro', 'Guantes'].includes(x) && mismaPal(fon(w), fon(x)));
+    return c || w;
+  }).join(' ');
+}
+function leerCurva(texto) { // -> { pares: [{talle, cant, s, e}], t (sin pares ni precios) }
+  let t = conNumeros(norm(texto)).replace(/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g, (m) => ' '.repeat(m.length));
+  const pares = [], Z = '(?![a-z0-9ñ]|[.,]\\d{3})';
+  const A2 = '(?<![a-z0-9ñ$])', U = '(?:\\s*(?:pares?|unidades?|u)(?![a-z]))?';
+  const junta = (re, iT, iN, dentro) => { let m; while ((m = re.exec(dentro || t))) {
+    if (m[3] === '-' && +m[iN] > +m[iT]) continue; // "35-45" es un rango
+    pares.push({ talle: canonTalle(m[iT]), cant: +m[iN], s: m.index, e: m.index + m[0].length }); } };
+  const borra = () => pares.forEach((p) => { t = blank(t, p.s, p.e); });
+  // 42/3 · 42-3 · 42:3 · 42x3 · 42=3 · 42(3) · talle 42 cantidad 3
+  junta(new RegExp(A2 + '(' + RE_T + ')(\\s*(?:([/:=x*-])|\\(|->|cantidad|cant\\.?|son|van)\\s*)(\\d{1,3})' + U + '\\)?' + Z, 'g'), 1, 4);
+  // 3x42 · 3/42
+  if (!pares.length) junta(new RegExp(A2 + '(\\d{1,3})\\s*[x/*]\\s*(' + RE_T + ')' + Z, 'g'), 2, 1);
+  // 3 del 42 · 3 pares talle 42
+  if (!pares.length) junta(new RegExp(A2 + '(\\d{1,3})' + U + '\\s*(?:del?|en|talles?|t\\.?|nro\\.?|n°|numero)\\s*(?:talle\\s*)?(' + RE_T + ')' + Z, 'g'), 2, 1);
+  borra();
+  t = t.replace(/\b(costo|precio( de venta)?|venta|me cuestan?|me salen?|l[oa]s? (pago|compro|vendo)|se venden?|vendo|valen?|cuestan?|salen?)\b[^\d$]{0,25}\$?\s*\d+(?:[.,]\d{3})*\s*(mil\b|k\b|lucas?\b)?|\$\s*\d[\d.,]*\s*(mil\b|k\b|lucas?\b)?/g, (m) => ' '.repeat(m.length));
+  if (!pares.length) { // 42 3, 44 2, 46 3
+    const uno = '(' + RE_T + ')\\s+(\\d{1,3})' + U + Z, cola = t.match(new RegExp(A2 + '(?:(?:talles?\\s*)?' + uno.replace(/\((?!\?)/g, '(?:') + '(?:[\\s,;.]|y(?=\\s))*){2,}$'));
+    if (cola) { const desde = ' '.repeat(cola.index) + cola[0]; junta(new RegExp(A2 + uno, 'g'), 1, 2, desde); if (pares.every((p) => p.cant >= 34)) pares.length = 0; borra(); }
+  }
+  pares.sort((a, b) => a.s - b.s);
+  return { pares, t };
+}
+function trozos(texto) { // separa el mensaje por artículo -> [{nombre, pares, s, e}]
+  const { pares, t } = leerCurva(texto); if (!pares.length) return [];
+  // en t ya no están los talles ni los precios: lo que queda de letras es el nombre
+  const nom = (a, b) => { let s = ''; for (let i = a; i < b; i++) s += t[i] === ' ' ? ' ' : texto[i]; s = limpiarNombre(s); return /[a-zñ]{2}/.test(norm(s)) || /\d/.test(s) ? s : ''; };
+  const primero = nom(0, pares[0].s), out = [];
+  if (primero) {
+    let act = { nombre: primero, pares: [], s: 0 };
+    pares.forEach((p, i) => {
+      const n = i ? nom(pares[i - 1].e, p.s) : '';
+      if (n) { act.e = pares[i - 1].e; out.push(act); act = { nombre: n, pares: [], s: pares[i - 1].e }; }
+      act.pares.push(p);
+    });
+    const fin = nom(pares[pares.length - 1].e, t.length); if (fin) act.nombre += ' ' + fin;
+    act.e = texto.length; out.push(act);
+  } else { // el nombre viene después: "3 del 42 y 2 del 44 de pantalón fortrack"
+    let act = { nombre: '', pares: [], s: 0 };
+    pares.forEach((p, i) => { act.pares.push(p); const hasta = i < pares.length - 1 ? pares[i + 1].s : t.length, n = nom(p.e, hasta); if (n) { act.nombre = n; act.e = hasta; out.push(act); act = { nombre: '', pares: [], s: hasta }; } });
+    if (act.pares.length) { act.e = texto.length; out.push(act); }
+  }
+  return out;
+}
+function leerCarga(texto) { // null si el mensaje no es una carga de artículo con stock
+  const t = conNumeros(norm(texto)); if (/\?/.test(texto) || RE_NO_CARGA.test(t)) return null;
+  const nuevo = /\bnuev[oa]s?\b/.test(t) || new RegExp('\\b' + RE_CREAR + '\\s+(?:el |un |1 +)?(?:articulo|modelo|producto)\\b').test(t), entro = RE_ENTRO.test(t);
+  const tr = trozos(texto); let nombre = '', pares = [], n = 0;
+  if (tr.length) { nombre = tr[0].nombre; pares = tr[0].pares; n = pares.length; }
+  else if (!buscarModelos(t).length) { // "entraron 3 fortrack 42, 2 fortrack 44 y 4 fortrack 48"
+    const re = new RegExp('^\\s*(?:(?:' + RE_ENTRO.source.slice(2, -2) + '|' + RE_CREAR + ')\\s+)?(\\d{1,3})\\s+(.*?[a-zñ]{2}.*?)\\s+(?:talle\\s+)?(' + RE_T + ')\\s*\\.?\\s*$');
+    let pos = 0; const seg = []; const partes = t.split(/([,;\n]|\sy\s)/);
+    for (let i = 0; i < partes.length; i += 2) { if (partes[i].trim()) seg.push([partes[i], pos]); pos += partes[i].length + (partes[i + 1] || '').length; }
+    const ms = seg.map(([s]) => s.match(re));
+    if (ms.length && ms.every(Boolean)) {
+      const dato = ms.map((m) => { const k = m.length; return { cant: +m[k - 3], nom: m[k - 2], talle: canonTalle(m[k - 1]) }; });
+      if (dato.every((d) => palabras(d.nom).join(' ') === palabras(dato[0].nom).join(' '))) {
+        const i = seg[0][1] + seg[0][0].indexOf(dato[0].nom); nombre = limpiarNombre(texto.slice(i, i + dato[0].nom.length)); pares = dato; n = pares.length;
+      }
+    }
+  }
+  const cat = catDeNombre(nombre);
+  if (!pares.length) { // sin talle: "gorra azul x 10", "entraron 10 guantes moteados"
+    const tt = leerCurva(texto).t, m = tt.match(/\bx\s*(\d{1,3})\b/) || tt.match(/\b(\d{1,3})\s*(?:pares?|unidades?)\b/) || tt.match(/^\D*?\b(\d{1,3})\s+(?=[a-zñ])/) || tt.match(/\s(\d{1,3})\s*\.?\s*$/);
+    if (!m || entro && buscarModelos(t).length) return null;
+    const b = blank(tt, m.index, m.index + m[0].length); let s = ''; for (let i = 0; i < b.length; i++) s += b[i] === ' ' ? ' ' : texto[i];
+    nombre = limpiarNombre(s); const c = catDeNombre(nombre);
+    if (!c || tallesDeCat(c) !== TU || !+m[1]) return null;
+    return { nombre: nombreProlijo(nombre), cat: c, nuevo, entro, pares: [{ talle: TU, cant: +m[1] }] };
+  }
+  const suma = []; pares.forEach((p) => { if (!p.cant) return; const y = suma.find((x) => x.talle === p.talle); if (y) y.cant += p.cant; else suma.push({ talle: p.talle, cant: p.cant }); });
+  if (!suma.length) return null;
+  if (n === 1 && !nuevo && !entro) { // un solo par puede ser una fecha u otra cosa: hace falta reconocer el artículo
+    if (+pares[0].talle <= 31 || !nombre || !cat && !parecidos(nombre).iguales.length) return null;
+  }
+  return { nombre: nombre ? nombreProlijo(nombre) : '', cat, nuevo, entro, pares: suma };
+}
+function parecidos(nombre) { // artículos cargados que son ese (iguales) o que podrían serlo (dudosos)
+  const cat = catDeNombre(nombre), esCat = (w) => Object.keys(CATEG).some((c) => c !== 'Otro' && mismaPal(w, fon(c)));
+  const sinCat = (s) => palabras(s).filter((w) => !esCat(w));
+  const resta = (a, b) => { const q = b.slice(); return a.filter((w) => { const i = q.findIndex((x) => mismaPal(w, x)); if (i >= 0) q.splice(i, 1); return i < 0; }); };
+  const yo = sinCat(nombre), cod = norm(nombre).replace(/^(art|articulo|cod|codigo|nro)\.?\s+/, '').trim(), iguales = [], dudosos = [];
+  state.productos.filter((p) => !p.archivado).forEach((p) => {
+    if (p.codigo && norm(p.codigo).trim() === cod) { iguales.push(p); return; }
+    const pc = catDeNombre(p.nombre) || catDe(p); if (cat && pc !== cat) return;
+    const extra = palabras([p.color, p.marca].join(' ')); let nivel = 0;
+    [p.nombre].concat(String(p.alias || '').split(',')).filter((x) => x.trim()).forEach((x) => {
+      const el = sinCat(x);
+      if (!el.length || !yo.length) { if (!el.length && !yo.length) nivel = 2; return; }
+      const sobra = resta(resta(yo, el), extra), falta = resta(el, yo);
+      if (!sobra.length && (!falta.length || /\s0\d\s*$/.test(x) && falta.length === 1 && /^\d$/.test(falta[0]))) nivel = 2;
+      else if ((!sobra.length || !falta.length) && !(sobra.concat(falta).some((w) => /\d/.test(w)) && sobra.length && falta.length)) nivel = Math.max(nivel, 1);
+    });
+    if (nivel === 2) iguales.push(p); else if (nivel) dudosos.push(p);
+  });
+  return { iguales, dudosos };
+}
+function partirCargas(txt) { // un mensaje con varios artículos -> uno por artículo
+  if (/\?/.test(txt) || RE_NO_CARGA.test(norm(txt))) return [txt];
+  const tr = trozos(txt); if (tr.length < 2) return [txt];
+  const t = norm(txt), pre = RE_ENTRO.test(t) ? 'entraron ' : /\bnuev[oa]s?\b/.test(t) ? 'nuevo ' : '';
+  return tr.map((x) => pre + txt.slice(x.s, x.e).replace(/^[\s,;.]+/, '').replace(/^y\s+/i, ''));
+}
+function juntarRenglones(lineas) { // los renglones que son solo talles van con el artículo de arriba
+  const out = [];
+  lineas.forEach((l) => { const tr = trozos(l); if (out.length && tr.length === 1 && !tr[0].nombre) out[out.length - 1] += (/[,;:]$/.test(out[out.length - 1]) ? ' ' : ', ') + l; else out.push(l); });
+  return out;
+}
+function procesarCarga(txt, r, op) { // op: lo que se eligió con los botones
+  op = op || {}; const c = r.carga;
+  const pedir = (texto, botones) => chatPush({ de: 'app', texto, carga: botones, original: txt });
+  const listo = (res) => chatPush({ de: 'app', texto: res.txt, deshacer: res.deshacer, original: txt });
+  const cant = c.pares.map((x) => tl(x.talle) ? `${x.talle} (${x.cant})` : `${x.cant} unidades`).join(', ');
+  let p = op.id ? prod(op.id) : null;
+  if (!p && !op.nuevo) {
+    const q = parecidos(c.nombre);
+    // sin la palabra de categoría ("fortrack 42/3") y con un solo candidato que la contiene, es ese
+    const corto = !c.cat && !c.nuevo && q.dudosos.length === 1 && palabras(c.nombre).every((w) => palabras(q.dudosos[0].nombre).some((x) => mismaPal(w, x)));
+    if (q.iguales.length === 1) p = q.iguales[0];
+    else if (q.iguales.length > 1) return pedir(`¿A cuál le cargo ${cant}?`, { ids: q.iguales.slice(0, 8).map((x) => x.id), nuevo: true });
+    else if (corto) p = q.dudosos[0];
+    else if (q.dudosos.length && !c.nuevo) return pedir(`"${c.nombre}": ${cant}.\n¿Es un artículo nuevo o es uno que ya tenés?`, { ids: q.dudosos.slice(0, 7).map((x) => x.id), nuevo: true });
+  }
+  const pr = leerPrecios(sinPares(txt));
+  if (p) {
+    if (c.pares.some((x) => x.talle === TU) && !sinTalle(p)) return chatPush({ de: 'app', texto: `${p.nombre} lleva talle. Escribime cuántos de cada uno, por ejemplo: "${p.nombre} ${tallesDe(p)[0]}/3, ${tallesDe(p)[1]}/2".`, original: txt });
+    const items = c.pares.map((x) => ({ productoId: p.id, nombre: p.nombre, talle: x.talle, cant: x.cant })), l = [];
+    let previo = '';
+    if (pr.costo || pr.precio) { const a = ejecutar({ tipo: 'precio', texto: (pr.costo ? 'costo ' + pr.costo : '') + (pr.precio ? ' precio ' + pr.precio : ''), items }); l.push(a.deshacer); previo = '\n' + a.txt; }
+    const res = ejecutar({ tipo: 'entrada', texto: txt, items, fecha: r.fecha });
+    l.push(res.deshacer);
+    return listo({ txt: `📦 ${p.nombre} ya estaba cargado, le sumé el stock.\n${res.txt}${previo}`, deshacer: { k: 'varios', l } });
+  }
+  const categoria = op.cat || c.cat;
+  if (!categoria) return pedir(`Voy a crear "${c.nombre}" con ${cant}.\n¿Qué es?`, { cats: [...new Set(Object.keys(CATEG).concat(state.productos.map(catDe)))] });
+  const id = uid(), ref = uid();
+  state.productos.push({ id, codigo: '', nombre: c.nombre, categoria, tallesDef: tallesPara(categoria, c.pares.map((x) => x.talle)), descripcion: '', marca: '', color: '', costo: pr.costo, precio: pr.precio, stockMin: 2, alias: '', talles: {}, creado: todayStr() });
+  const items = c.pares.map((x) => ({ productoId: id, nombre: c.nombre, talle: x.talle, cant: x.cant }));
+  moverStock(items, 1, 'Stock inicial por mensaje', ref, r.fecha);
+  const inv = c.entro ? inversionEntrada(items, r.fecha, ref) : '';
+  listo({ txt: `✅ Artículo nuevo: ${c.nombre} (${categoria})${pr.costo ? ' · costo ' + fmtMoney(pr.costo) : ''}${pr.precio ? ' · precio ' + fmtMoney(pr.precio) : ''}.\n📥 Stock: ${cant}. Total: ${pares(items)} unidades.${inv ? '\nLo anoté como inversión.' : ''}${pr.costo && pr.precio ? '' : `\nCuando sepas el costo y el precio escribime: "${c.nombre} costo 10000 precio 18000".`}`, deshacer: { k: 'cargaNueva', id, ref, items, inv } });
+}
+function procesarBorrarStock(txt, id) { // "borrar stock de fortrack" · "borrar stock de bolt talle 42"
+  const di = (texto, mas) => chatPush(Object.assign({ de: 'app', texto, original: txt }, mas));
+  const m = norm(txt).match(RE_BORRAR), resto = txt.slice(m.index + m[0].length), ts = [];
+  const nombre = limpiarNombre(norm(resto).replace(new RegExp('(?<![a-z0-9ñ])' + RE_T + '(?![a-z0-9ñ])', 'g'), (x) => { ts.push(canonTalle(x)); return ' '.repeat(x.length); }).replace(/\b(entero|completo|todo|articulo|numeros?)\b/g, ' '));
+  let p = id ? prod(id) : null;
+  if (!p) {
+    if (!nombre) return di('¿De qué artículo borro el stock? Escribime por ejemplo: "borrar stock de pantalón fortrack".');
+    const q = parecidos(nombre), l = q.iguales.length ? q.iguales : q.dudosos;
+    if (!l.length) return di(`No encontré el artículo "${nombre}". Fijate cómo está escrito en Artículos.`);
+    if (q.iguales.length !== 1) return di('¿De cuál borro el stock?', { carga: { ids: l.slice(0, 8).map((x) => x.id), borrar: true } });
+    p = l[0];
+  }
+  const items = borrarStock(p, ts), que = p.nombre + (ts.length ? ' talle ' + ts.join(', ') : '');
+  if (!items.length) return di(`${que} ya estaba sin stock.`);
+  di(`🗑️ Borré el stock de ${que}: ${items.map((i) => tl(i.talle) ? `${i.talle} (${i.cant})` : `${i.cant} unidades`).join(', ')}. Quedó en cero. El artículo sigue cargado.`, { deshacer: { k: 'stock', items, signo: -1 } });
+}
+function sinPares(txt) { let s = txt; leerCurva(txt).pares.forEach((p) => { s = blank(s, p.s, p.e); }); return s; }
+
 // ---------- Interpretar ----------
 function interpretar(original) {
   let t = norm(original).replace(/[¿¡]/g, ' ');
   // números escritos con letras
-  t = t.replace(/\b(media docena)\b/g, (m) => '6'.padEnd(m.length));
-  t = t.replace(/\b(un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|docena)\b/g, (w) => String(NUMS[w]).padEnd(w.length));
+  t = conNumeros(t);
   const r = { texto: original, items: [], fecha: '', hora: '', monto: 0, montoUnit: false, cliente: '', pago: '', falta: [] };
   const TS = talles();
   const esTalle = (n) => TS.includes(String(n));
@@ -48,11 +273,14 @@ function interpretar(original) {
   const pregunta = /\?/.test(original) || /^\s*(cuant[oa]s?|quien(es)?|a quien(es)?|que (hay|tengo|me|facturas?|debo|le debo|preste)|hay\b|tengo\b|mostrame|decime|stock\b|como (vengo|vamos|va))/.test(t);
   const hayMod = () => buscarModelos(t).length > 0;
   const prestados = () => state.eventos.filter((e) => e.tipo === 'prestamo' && !e.hecho);
-  if (/^\s*(ayuda|que (podes|puedo|sabes) (hacer|pedir(te)?|escribir)|como (se usa|funciona|te uso))/.test(t)) r.tipo = 'ayuda';
+  const carga = leerCarga(original);
+  if (!pregunta && RE_BORRAR.test(t)) r.tipo = 'borrarStock';
+  else if (carga) { r.tipo = 'carga'; r.carga = carga; }
+  else if (/^\s*(ayuda|que (podes|puedo|sabes) (hacer|pedir(te)?|escribir)|como (se usa|funciona|te uso))/.test(t)) r.tipo = 'ayuda';
   else if (!pregunta && has(/\b(preste|prestamos|deje prestad)/)) { r.tipo = 'evento'; r.prestamo = true; }
   else if (has(/muestra/) && has(/\b(busque|buscamos|retire|retiramos|devolv|volvio|volvieron|trajeron|trajo|recupere|me la dieron|levante)/)) r.tipo = 'muestraVuelta';
   else if (/^\s*(cuant[oa]s?|quien(es)?|a quien(es)?|que (hay|tengo|me|facturas?|debo|le debo|preste))\b/.test(t) || pregunta && !has(/\b(vendi|vendimos|entraron|llegaron|deje|gaste|pague)\b/)) r.tipo = 'consulta';
-  else if (has(/\b(nuevo (modelo|articulo|producto)|(modelo|articulo|producto) nuevo|(agrega|agregame|agregar|crea|creame|crear|carga|cargame|cargar|suma|sumar) (el |un )?(modelo|articulo|producto))\b/)) r.tipo = 'modelo';
+  else if (has(/\b(nuevo (modelo|articulo|producto)|(modelo|articulo|producto) nuevo|(agrega|agregame|agregar|crea|creame|crear|carga|cargame|cargar|suma|sumar) (el |un )?(modelo|articulo|producto))\b/) || !pregunta && !RE_NO_CARGA.test(t) && RE_NUEVO.test(t) && catDeNombre(t.replace(RE_NUEVO, '').trim().split(/\s+/)[0])) r.tipo = 'modelo';
   else if (!pregunta && has(/\bpresupuest|\bcotiza/)) r.tipo = 'presupuesto';
   else if (hayMod() && has(/\b(precio|costo|cuesta|cuestan|me sale|me salen|lo vendo a|los vendo a|se vende a|se venden a|vale|valen)\b/) && !has(/\b(vendi|vendimos|entraron|llegaron|deje|compre)\b/)) r.tipo = 'precio';
   else if (hayMod() && has(/\b(conte|contamos|corregi|corregir|ajusta|ajustar|ajuste|en realidad (hay|quedan|tengo))\b/)) r.tipo = 'ajuste';
@@ -71,12 +299,12 @@ function interpretar(original) {
   else if (has(/\baporte\b|\bpuse plata\b|\bingreso de plata\b/)) r.tipo = 'ingreso';
   else if (has(/^\s*(listo|hecho|ya esta|ya (hice|fui|entregue|llame|visite|pase|lleve|busque|retire)|termine|cumplido)\b/) && state.eventos.some((e) => !e.hecho && e.tipo !== 'prestamo')) r.tipo = 'eventoHecho';
   else if (has(/\b(recorda|acordate|anota|agenda|tengo que|hay que|turno|reunion|visit|llamar|entregar|ir a|pasar por|cobrar|cobrarle|pagar|pagarle|vence)/)) r.tipo = 'evento';
-  else if (has(/\b(ma[nñ]ana|pasado ma[nñ]ana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b|\b\d{1,2}\/\d{1,2}\b/)) r.tipo = 'evento';
+  else if (has(/\b(ma[nñ]ana|pasado ma[nñ]ana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b|\b(?:0?[1-9]|[12]\d|3[01])\/(?:0?[1-9]|1[0-2])\b/)) r.tipo = 'evento';
 
   // ----- fecha y hora (se sacan del texto para que no confundan talles) -----
   const hoy = todayStr(), futuro = r.tipo === 'evento' || r.tipo === 'factura';
   let m;
-  if ((m = t.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/))) { const y = m[3] ? (m[3].length === 2 ? '20' + m[3] : m[3]) : hoy.slice(0, 4); r.fecha = `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; t = blank(t, m.index, m.index + m[0].length); }
+  if ((m = t.match(/\b(0?[1-9]|[12]\d|3[01])[/-](0?[1-9]|1[0-2])(?:[/-](\d{2,4}))?\b/))) { const y = m[3] ? (m[3].length === 2 ? '20' + m[3] : m[3]) : hoy.slice(0, 4); r.fecha = `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; t = blank(t, m.index, m.index + m[0].length); }
   if ((m = t.match(/\bpasado ma[nñ]ana\b/))) { r.fecha = addDays(hoy, 2); t = blank(t, m.index, m.index + m[0].length); }
   else if ((m = t.match(/\bma[nñ]ana\b/))) { r.fecha = addDays(hoy, 1); t = blank(t, m.index, m.index + m[0].length); }
   else if ((m = t.match(/\banteayer\b/))) { r.fecha = addDays(hoy, -2); t = blank(t, m.index, m.index + m[0].length); }
@@ -116,7 +344,7 @@ function interpretar(original) {
     if (!unico) {
       const reP = new RegExp('(\\d+)\\s*(?:pares?\\s*|unidades?\\s*)?(?:del|de|en|talle|t\\.?|nro|n°|numero|#)\\s*(' + alt + ')(?![a-z0-9ñ])', 'g');
       while ((mm = reP.exec(despues))) pares.push({ talle: canon(mm[2]), cant: +mm[1] });
-      const reX = new RegExp('(?<![a-z0-9ñ])(' + alt + ')\\s*x\\s*(\\d+)\\b', 'g');
+      const reX = new RegExp('(?<![a-z0-9ñ])(' + alt + ')\\s*[x/]\\s*(\\d+)\\b', 'g');
       while ((mm = reX.exec(despues))) pares.push({ talle: canon(mm[1]), cant: +mm[2] });
     }
     if (!pares.length) {
@@ -159,6 +387,7 @@ function revisar(r) {
   const f = [];
   const conItems = ['venta', 'compra', 'entrada', 'salida', 'muestra', 'ajuste'].includes(r.tipo);
   if (r.tipo === 'precio') { const pr = leerPrecios(r.texto); if (!pr.costo && !pr.precio) f.push('el costo o el precio'); }
+  if (r.tipo === 'carga' && !r.carga.nombre) f.push('el nombre del artículo');
   if (r.tipo === 'modelo' && !nombreModelo(r.texto)) f.push('el nombre del artículo');
   if (r.tipo === 'factura' && !r.monto) f.push('el total');
   if (r.tipo === 'presupuesto' && !r.items.length) f.push('saber qué artículos van');
@@ -195,13 +424,12 @@ function leerPrecios(texto) { // "costo 30000 y lo vendo a 55 mil" -> { costo, p
   return out;
 }
 function nombreModelo(texto) {
-  const t = norm(texto); const m = t.match(/\b(nuevo (?:modelo|articulo|producto)|(?:modelo|articulo|producto) nuevo|modelo|articulo|producto)\b\s*:?\s*/); if (!m) return '';
+  const t = norm(texto); const m = t.match(/\b(nuevo (?:modelo|articulo|producto)|(?:modelo|articulo|producto) nuevo|modelo|articulo|producto)\b\s*:?\s*/) || t.match(RE_NUEVO); if (!m) return '';
   let rest = texto.slice(m.index + m[0].length); const nr = norm(rest);
   const ll = nr.match(/^(que se llama|llamado|se llama|nuevo|de nombre)\s+/); if (ll) rest = rest.slice(ll[0].length);
   const c = norm(rest).search(/\s*(,|;|\bcosto\b|\bprecio\b|\bcuesta\b|\bme (sale|cuesta)\b|\blo vendo\b|\bvale\b|\bsale\b|\by\b|\$|\b\d{3,}\b)/);
   let n = (c >= 0 ? rest.slice(0, c) : rest).trim().replace(/[.:]+$/, '');
-  if (n && n === n.toLowerCase()) n = n.replace(/\S+/g, (w) => w[0].toUpperCase() + w.slice(1));
-  return n;
+  return n ? nombreProlijo(n) : '';
 }
 const COL_PAL = { azul: '#164e68', naranja: '#f67a0c', verde: '#1a7f4b', rojo: '#c0392b', violeta: '#7b3fa0', morado: '#7b3fa0', amarillo: '#c99a06', gris: '#5a6b76' };
 const RE_COLOR = /\b(?:en color|de color|color|en)\s+(azul|naranja|verde|rojo|violeta|morado|amarillo|gris)\b/i;
@@ -225,9 +453,9 @@ function ejecutar(r) { // devuelve {txt, deshacer}
     const nombre = nombreModelo(r.texto), pr = leerPrecios(r.texto);
     const ya = state.productos.find((p) => !p.archivado && norm(p.nombre).trim() === norm(nombre).trim());
     if (ya) return { txt: `El artículo ${ya.nombre} ya está cargado. Si querés cambiarle el precio escribí: "precio del ${ya.nombre} 50000".` };
-    const nn = norm(nombre), categoria = (Object.keys(CATEG).find((c) => c !== 'Calzado' && c !== 'Otro' && new RegExp('\\b' + norm(c).replace(/s$/, '')).test(nn))) || 'Calzado';
-    state.productos.push({ id, codigo: '', nombre, categoria, tallesDef: categoria === 'Calzado' ? (state.config.talles || '35-45') : CATEG[categoria], descripcion: '', marca: '', color: '', costo: pr.costo, precio: pr.precio, stockMin: 2, alias: '', talles: {}, creado: todayStr() });
-    return { txt: `✅ Artículo nuevo: ${nombre}${pr.costo ? ' · costo ' + fmtMoney(pr.costo) : ''}${pr.precio ? ' · precio ' + fmtMoney(pr.precio) : ''}.\n${pr.costo && pr.precio ? '' : 'Cuando sepas el costo y el precio escribime: "' + nombre + ' costo 10000 precio 18000".\n'}Para cargarle stock: "entraron 10 ${nombre}${categoria === 'Calzado' ? ' 42' : CATEG[categoria] === TU ? '' : ' ' + parseTalles(CATEG[categoria])[1]}".`, deshacer: { k: 'modelo', id } };
+    const categoria = catDeNombre(nombre) || 'Calzado', def = tallesDeCat(categoria);
+    state.productos.push({ id, codigo: '', nombre, categoria, tallesDef: def, descripcion: '', marca: '', color: '', costo: pr.costo, precio: pr.precio, stockMin: 2, alias: '', talles: {}, creado: todayStr() });
+    return { txt: `✅ Artículo nuevo: ${nombre}${pr.costo ? ' · costo ' + fmtMoney(pr.costo) : ''}${pr.precio ? ' · precio ' + fmtMoney(pr.precio) : ''}.\n${pr.costo && pr.precio ? '' : 'Cuando sepas el costo y el precio escribime: "' + nombre + ' costo 10000 precio 18000".\n'}Para cargarle stock: "${nombre} ${def === TU ? 'x 10' : parseTalles(def)[1] + '/3, ' + parseTalles(def)[2] + '/2'}".`, deshacer: { k: 'modelo', id } };
   }
   if (r.tipo === 'ajuste') {
     const cero = /\b(cero|ninguno|no hay|no quedan?|no queda nada)\b/.test(norm(r.texto));
@@ -312,6 +540,13 @@ function deshacer(d) {
   else if (d.k === 'precio') d.prev.forEach((x) => { const p = prod(x.id); if (p) { if ((p.precio || 0) !== x.precio) registrar('Cambio de precio', p.nombre + ' (se deshizo el mensaje)', fmtMoney(p.precio || 0), fmtMoney(x.precio)); if ((p.costo || 0) !== x.costo) registrar('Cambio de costo', p.nombre + ' (se deshizo el mensaje)', fmtMoney(p.costo || 0), fmtMoney(x.costo)); p.costo = x.costo; p.precio = x.precio; } });
   else if (d.k === 'presupuesto') state.presupuestos = state.presupuestos.filter((x) => x.id !== d.id);
   else if (d.k === 'modelo') state.productos = state.productos.filter((x) => x.id !== d.id);
+  else if (d.k === 'varios') d.l.slice().reverse().forEach(deshacer);
+  else if (d.k === 'cargaNueva') {
+    if (d.inv) state.movimientos = state.movimientos.filter((x) => x.id !== d.inv);
+    // si el artículo ya tuvo otros movimientos se queda, y solo se descuenta lo de este mensaje
+    if (state.stockMovs.some((x) => x.productoId === d.id && x.ref !== d.ref)) moverStock(d.items, -1, 'Corrección (se deshizo un mensaje)');
+    else { state.stockMovs = state.stockMovs.filter((x) => x.ref !== d.ref); state.productos = state.productos.filter((x) => x.id !== d.id); }
+  }
   else if (d.k === 'eventoHecho') { const e = state.eventos.find((x) => x.id === d.id); if (e) e.hecho = false; }
   else if (d.k === 'pagoFactura') { const c = state.compras.find((x) => x.id === d.id); if (c) despagarCompra(c, d.pago); }
   else if (d.k === 'factura') { const c = state.compras.find((x) => x.id === d.id); if (c && c.archivoId) archivoBorrar(c.archivoId); state.compras = state.compras.filter((x) => x.id !== d.id); state.eventos = state.eventos.filter((e) => e.ref !== d.id); }
@@ -348,7 +583,7 @@ function responderConsulta(r) {
 }
 
 // ---------- Chat ----------
-const EJEMPLOS = '🛒 Ventas: "vendí 2 bolt 42 a Juan 85000" · "vendí 3 remeras M y 2 gorras a Pedro" · "Juan me pagó"\n📝 Presupuestos: "presupuesto para Constructora Andes: 10 bolt 42 y 20 remeras L"\n📥 Stock: "entraron 10 xr 40 y 5 xr 41" · "salieron 2 bolt 41 rotos" · "conté 6 bolt 42"\n🏷️ Artículos y precios: "bolt costo 30000 precio 55000" · "nuevo artículo Remera azul precio 15000"\n📦 Muestras: "dejé muestra high boots 43 a Constructora Andes" · "busqué la muestra de Andes"\n🤝 Préstamos: "le presté una campera a Pedro hasta el viernes" · "Pedro me devolvió la campera"\n🧾 Facturas: "factura de Ringo 500000 vence el 30" · "pagué la factura de Ringo" · el 📎 guarda la foto\n💸 Plata: "gasté 20000 de nafta" · "invertí 100000 en estanterías"\n📅 Calendario: "el lunes a las 10 entregar a obra Pérez en rojo" · "listo la entrega de Pérez"\n❓ Preguntas: "¿cuánto hay de bolt?" · "¿cuánto vendí este mes?" · "¿qué debo?" · "¿quién me debe?" · "¿qué presté?"';
+const EJEMPLOS = '👖 Artículo con talles (si no existe lo crea): "pantalón fortrack jean 42/3, 44/2, 46/3" (talle/cantidad)\n🛒 Ventas: "vendí 2 bolt 42 a Juan 85000" · "vendí 3 remeras M y 2 gorras a Pedro" · "Juan me pagó"\n📝 Presupuestos: "presupuesto para Constructora Andes: 10 bolt 42 y 20 remeras L"\n📥 Stock: "entraron 10 xr 40 y 5 xr 41" · "salieron 2 bolt 41 rotos" · "conté 6 bolt 42" · "borrar stock de bolt"\n🏷️ Artículos y precios: "bolt costo 30000 precio 55000" · "nuevo artículo Remera azul precio 15000"\n📦 Muestras: "dejé muestra high boots 43 a Constructora Andes" · "busqué la muestra de Andes"\n🤝 Préstamos: "le presté una campera a Pedro hasta el viernes" · "Pedro me devolvió la campera"\n🧾 Facturas: "factura de Ringo 500000 vence el 30" · "pagué la factura de Ringo" · el 📎 guarda la foto\n💸 Plata: "gasté 20000 de nafta" · "invertí 100000 en estanterías"\n📅 Calendario: "el lunes a las 10 entregar a obra Pérez en rojo" · "listo la entrega de Pérez"\n❓ Preguntas: "¿cuánto hay de bolt?" · "¿cuánto vendí este mes?" · "¿qué debo?" · "¿quién me debe?" · "¿qué presté?"';
 const AYUDA = 'No entendí bien 🤔. Podés escribirme cosas así:\n' + EJEMPLOS + '\nO elegí qué querés cargar:';
 const ELEGIR = { // cuando hay que elegir sobre cuál registro actuar
   cobro: { key: 'ventaId', lista: () => meDeben(), get: (id) => state.ventas.find((x) => x.id === id), nom: (x) => x.cliente, lbl: (x) => `${x.cliente || 'Sin nombre'} · ${fmtDateC(x.fecha)} · debe ${fmtMoney(pendiente(x))}`, q: '¿Cuál te pagaron?', nada: 'No hay ventas a cuenta pendientes de cobro.' },
@@ -365,8 +600,9 @@ function procesarMensaje(txt) {
   chatPush({ de: 'yo', texto: txt, usuario: cloud.email || '' });
   // varios renglones con acciones distintas = varios mensajes
   const lineas = txt.split(/\n+/).map((s) => s.trim()).filter(Boolean);
-  const partes = lineas.length > 1 && lineas.every((l) => interpretar(l).tipo) ? lineas : [txt];
-  partes.forEach(procesarUno);
+  const juntas = juntarRenglones(lineas), tipos = juntas.map((l) => interpretar(l).tipo);
+  const partes = juntas.length > 1 && (tipos.every(Boolean) || tipos.filter((x) => x === 'carga').length > 1) ? juntas : lineas.length > 1 && juntas.length === 1 ? juntas : [txt];
+  partes.flatMap(partirCargas).forEach(procesarUno);
   commit();
 }
 function procesarUno(txt) {
@@ -384,9 +620,11 @@ function procesarUno(txt) {
     chatPush({ de: 'app', texto: E.q, elegir: { tipo: r.tipo, ids: (cand.length ? cand : lista).slice(0, 8).map((x) => x.id) }, original: txt });
     return;
   }
+  if (r.tipo === 'borrarStock') { procesarBorrarStock(txt); return; }
+  if (r.tipo === 'carga' && !r.falta.length) { procesarCarga(txt, r); return; }
   if (!r.falta.length) { const res = ejecutar(r); chatPush({ de: 'app', texto: res.txt, deshacer: res.deshacer, presuId: res.presuId || '', original: txt }); return; }
   // falta algo: se pregunta con un formulario ya completado
-  const que = { venta: 'una venta', compra: 'una factura de compra', entrada: 'mercadería que entró', salida: 'mercadería que salió', muestra: 'una muestra', gasto: 'un gasto', inversion: 'una inversión', ingreso: 'un ingreso', evento: r.prestamo ? 'un préstamo' : 'algo para el calendario', precio: 'el precio de un artículo', modelo: 'un artículo nuevo', ajuste: 'un conteo de stock', factura: 'una factura', presupuesto: 'un presupuesto' }[r.tipo];
+  const que = { venta: 'una venta', compra: 'una factura de compra', entrada: 'mercadería que entró', salida: 'mercadería que salió', muestra: 'una muestra', gasto: 'un gasto', inversion: 'una inversión', ingreso: 'un ingreso', evento: r.prestamo ? 'un préstamo' : 'algo para el calendario', precio: 'el precio de un artículo', modelo: 'un artículo nuevo', carga: 'un artículo con sus talles', ajuste: 'un conteo de stock', factura: 'una factura', presupuesto: 'un presupuesto' }[r.tipo];
   chatPush({ de: 'app', texto: `Entendí que es ${que}${r.items.length ? ': ' + detalle(r.items) : ''}${r.cliente ? ' · ' + r.cliente : ''}${r.monto ? ' · ' + fmtMoney(r.monto) : ''}.\n${r.tipo === 'compra' ? 'Revisá los costos y si la pagaste, y guardala.' : 'Me falta ' + r.falta.join(' y ') + '. Tocá Completar.'}`, pendiente: r, estado: 'pendiente', original: txt });
 }
 function abrirPendiente(msg) {
@@ -403,6 +641,7 @@ function abrirPendiente(msg) {
   else if (r.tipo === 'factura') compraForm(null, { clase: categoriaGasto(r.texto) !== 'Otro gasto' ? 'gasto' : 'otra', proveedor: r.cliente, total: r.monto || null, pagada: false, origen: 'chat' }, done);
   else if (r.tipo === 'precio' && r.items[0]) prodForm(r.items[0].productoId, null, done);
   else if (r.tipo === 'modelo') { const pr = leerPrecios(r.texto); prodForm(null, { nombre: nombreModelo(r.texto), costo: pr.costo, precio: pr.precio }, done); }
+  else if (r.tipo === 'carga') { const pr = leerPrecios(sinPares(r.texto)), ts = r.carga.pares.map((x) => x.talle), cat = r.carga.cat || (ts.every((x) => /^\d+$/.test(x)) ? 'Calzado' : 'Remera'); prodForm(null, { nombre: r.carga.nombre, categoria: cat, tallesDef: tallesPara(cat, ts), costo: pr.costo, precio: pr.precio, stock: Object.fromEntries(r.carga.pares.map((x) => [x.talle, x.cant])) }, done); }
   else if (r.tipo === 'ajuste' && r.items[0]) { contarForm(r.items[0].productoId); msg.estado = 'cargado'; save(); }
 }
 
@@ -411,7 +650,7 @@ VISTAS.mensaje = () => {
   let dia = '';
   return `<div class="spread"><div><h1>💬 Cargar por mensaje</h1><p class="sub">Escribile a la app como le escribirías a alguien por WhatsApp. Podés tocar el 🎤 del teclado y dictar.</p></div></div>
   <div class="chat" id="chatLog">${msgs.length ? msgs.map((m) => { const sep = m.fecha !== dia ? `<div class="chat-dia">${m.fecha === todayStr() ? 'Hoy' : fmtDate(m.fecha)}</div>` : ''; dia = m.fecha; return sep + burbuja(m); }).join('') : `<div class="burbuja app"><div class="txt">Hola 👋 Contame qué hiciste y lo cargo. Desde acá podés manejar toda la app:\n${esc(EJEMPLOS)}</div></div>`}</div>
-  <div class="chat-ej">${['vendí 1 bolt 42 a ', 'entraron ', 'dejé muestra ', 'busqué la muestra de ', 'gasté ', 'le presté ', 'me devolvió ', 'factura de ', 'pagué la factura de ', 'precio del ', '¿cuánto hay de ', '¿qué debo?', 'ayuda'].map((e) => `<button class="sm" data-act="chatEj" data-id="${esc(e)}">${esc(e.replace(/\s$/, '…'))}</button>`).join('')}</div>
+  <div class="chat-ej">${['pantalón ', 'nuevo artículo ', 'vendí 1 bolt 42 a ', 'entraron ', 'dejé muestra ', 'busqué la muestra de ', 'gasté ', 'le presté ', 'me devolvió ', 'factura de ', 'pagué la factura de ', 'precio del ', '¿cuánto hay de ', '¿qué debo?', 'ayuda'].map((e) => `<button class="sm" data-act="chatEj" data-id="${esc(e)}">${esc(e.replace(/\s$/, '…'))}</button>`).join('')}</div>
   <div class="chat-bar"><button data-act="chatAdjuntar" aria-label="Guardar foto o PDF de una factura" title="Guardar foto o PDF de una factura">📎</button><textarea id="chatTxt" rows="1" placeholder="Escribí un mensaje…" enterkeyhint="send">${esc(ui.msg)}</textarea><button class="acc" data-act="chatEnviar" aria-label="Enviar">➤</button></div>`;
 };
 function burbuja(m) {
@@ -422,6 +661,10 @@ function burbuja(m) {
   if (m.estado === 'pendiente') extra = `<div class="row"><button class="sm pri" data-act="chatCompletar" data-id="${m.id}">✏️ Completar</button><button class="sm" data-act="chatDescartar" data-id="${m.id}">Descartar</button></div>`;
   if (m.estado === 'descartado') extra = '<div class="small muted">Descartado</div>';
   if (m.botones === 'menu' && !m.usado) extra = `<div class="row">${[['venta', '🛒 Venta'], ['entrada', '📥 Entró'], ['salida', '📤 Salió'], ['muestra', '📦 Muestra'], ['gasto', '💸 Gasto'], ['factura', '🧾 Factura'], ['prestamo', '🤝 Presté'], ['presupuesto', '📝 Presupuesto'], ['evento', '📅 Recordatorio']].map(([k, l]) => `<button class="sm" data-act="chatMenu" data-id="${m.id}|${k}">${l}</button>`).join('')}</div>`;
+  if (m.carga && !m.usado && m.estado !== 'descartado') {
+    const b = (v, l) => `<button class="sm" data-act="chatCarga" data-id="${esc(m.id + '|' + v)}">${esc(l)}</button>`;
+    extra = `<div class="row">${(m.carga.ids || []).map(prod).filter(Boolean).map((p) => b('id:' + p.id, 'Es ' + artLbl(p))).join('')}${m.carga.nuevo ? b('nuevo:', '➕ Crear uno nuevo') : ''}${(m.carga.cats || []).map((c) => b('cat:' + c, c)).join('')}<button class="sm" data-act="chatDescartar" data-id="${m.id}">Descartar</button></div>`;
+  }
   if (m.elegir && !m.usado) {
     const E = ELEGIR[m.elegir.tipo]; const lst = m.elegir.ids.map((id) => E.get(id)).filter(Boolean);
     extra = `<div class="list">${lst.map((x) => `<button class="sm" style="justify-content:flex-start;margin-top:4px" data-act="chatElegir" data-id="${m.id}|${x.id}">${esc(E.lbl(x))}</button>`).join('')}</div>`;
@@ -452,5 +695,12 @@ Object.assign(ACTS, {
   }),
   chatDescartar: (id) => { const m = chatMsg(id); if (m) { m.estado = 'descartado'; commit(); } },
   chatMenu: (v) => { const [id, k] = v.split('|'); const m = chatMsg(id); if (!m) return; const r = revisar(interpretar(m.original || '')); r.tipo = k; if (k === 'prestamo') { r.tipo = 'evento'; r.prestamo = true; } const msg = { pendiente: r }; m.usado = true; save(); abrirPendiente(Object.assign(msg, { texto: '' })); },
+  chatCarga: (v) => {
+    const i = v.indexOf('|'), m = chatMsg(v.slice(0, i)); if (!m || m.usado) return;
+    const op = v.slice(i + 1), k = op.slice(0, op.indexOf(':')), x = op.slice(op.indexOf(':') + 1), r = interpretar(m.original);
+    if (m.carga.borrar) { m.usado = true; procesarBorrarStock(m.original, x); chatScroll = true; commit(); return; }
+    if (!r.carga) return;
+    m.usado = true; procesarCarga(m.original, r, k === 'id' ? { id: x } : { nuevo: true, cat: k === 'cat' ? x : '' }); chatScroll = true; commit();
+  },
   chatElegir: (v) => { const [id, x] = v.split('|'); const m = chatMsg(id); if (!m) return; const r = { tipo: m.elegir.tipo, fecha: todayStr(), texto: m.original, items: [] }; r[ELEGIR[m.elegir.tipo].key] = x; const res = ejecutar(r); m.usado = true; chatPush({ de: 'app', texto: res.txt, deshacer: res.deshacer }); chatScroll = true; commit(); },
 });

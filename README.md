@@ -36,6 +36,8 @@ Cada push a `main` publica la versión web (GitHub Pages). Cuando cambia la vers
 5. **Configuración del proyecto** → *Tus apps* → agregar app web y copiar el `firebaseConfig` en `app/config.js` (o pegarlo en la app, en Ajustes → Sincronización).
 
 ## Ejemplos de mensajes para el chat
+- `pantalón fortrack jean 42/3, 44/2, 46/3` (talle/cantidad): crea el artículo si no existe y le carga el stock; si existe, se lo suma
+- `borrar stock de fortrack` · `borrar stock de bolt talle 42`: deja el stock en cero sin borrar el artículo
 - `vendí 2 bolt 42 a Juan 85000` · `vendí 3 xr 41 a 75 mil c/u por transferencia` · `vendí high boots 43 a Pérez a cuenta`
 - `entraron 10 xr 40 y 5 xr 41` · `llegaron bolt 2 del 40 y 3 del 42` · `salieron 2 bolt 44 rotos`
 - `dejé muestra high boots 43 a Constructora Andes` · `busqué la muestra de Constructora Andes`
