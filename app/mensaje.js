@@ -36,7 +36,7 @@ function buscarModelos(t) { // -> [{p, s, e}] sin superponerse
 // ---------- Cargar un artículo con sus talles: "pantalón fortrack jean 42/3, 44/2" ----------
 // Si el artículo no existe lo crea; si existe le suma el stock.
 const RE_T = '(?:1[5-9]|[2-6]\\d|[2-5]xl|x{0,4}[sml])'; // talle: 15 a 69, o S, M, L, XL, 2XL...
-const CAT_PAL = { 'Pantalón': 'pantalon jean gean cargo bombacha jogging bermuda babucha short', 'Remera': 'remera musculosa', 'Chomba': 'chomba polo', 'Camisa': 'camisa', 'Campera': 'campera parka rompeviento', 'Buzo': 'buzo canguro', 'Gorra': 'gorra gorro', 'Guantes': 'guante', 'Calzado': 'calzado zapato zapatilla botin bota borcego borceguies zueco' };
+const CAT_PAL = { 'Pantalón': 'pantalon jean gean cargo bombacha jogging babucha', 'Bermuda': 'bermuda short', 'Remera': 'remera musculosa', 'Chomba': 'chomba polo', 'Camisa': 'camisa', 'Campera': 'campera parka rompeviento', 'Buzo': 'buzo canguro', 'Gorra': 'gorra gorro', 'Guantes': 'guante', 'Calzado': 'calzado zapato zapatilla botin bota borcego borceguies zueco' };
 const RE_NO_CARGA = /\b(borra(r|me)?\b|borre\b|elimin|vendi|vendimos|vendio|vendele|venta a|se llev|preste|prestamos|muestra|deje|dejamos|presupuest|cotiz|factura|boleta|compre\b|compramos|compra de|sali|saque|sacamos|retir|rot[oa]s?\b|falla|mande|envie|devolv|devuelv|gast|invert|pague|pagamos|pago\b|cobr|conte\b|contamos|corregi|ajust|en realidad|quedan|record|acordate|anota|agenda|tengo que|hay que|turno|reunion|visit|llamar|entreg|ir a|pasar por|vence|pedido|pidi|piden|necesit|falta|encarg|reserv|quiere|cambi)/;
 const RE_BORRAR = /\b(borr\w*|elimin\w*|vaci\w*|limpi\w*)\s+(todo\s+)?(el\s+)?stock\b|\b(dej\w*|pon\w*)\s+en\s+(cero|0)\s+(el\s+)?stock\b/;
 const RE_BORRAR_ART = /^\s*(?:borra(?:r|me)?|borre|elimina(?:r|me)?)\s+(?!.*\b(?:ventas?|facturas?|boletas?|muestras?|gastos?|pagos?|cobros?|clientes?|pedidos?|presupuestos?|prestamos?|recordatorios?|eventos?|mensajes?|chat)\b)(?:(?:el|la|los|las|un|una)\s+)?(?:(articulos?|productos?|modelos?)\b\s*)?/;
@@ -65,6 +65,7 @@ function catDeNombre(nombre) { // categoría según las palabras del nombre ('' 
   const pal = Object.entries(CAT_PAL).map(([c, l]) => [c, l.split(' ').map(fon)]);
   [...new Set(state.productos.map(catDe))].forEach((c) => { if (!CATEG[c]) { const w = palabras(c); if (w.length === 1) pal.push([c, w]); } });
   const ws = palabras(nombre);
+  if (ws.some((w) => mismaPal(w, fon('bermuda')))) return 'Bermuda'; // "pantalón ... bermuda" es una bermuda
   for (const ok of [(a, b) => a === b, mismaPal]) for (const w of ws) { const f = pal.find(([, l]) => l.some((x) => ok(w, x))); if (f) return f[0]; }
   return '';
 }
