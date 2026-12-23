@@ -61,13 +61,23 @@ function ejemploBanner() {
 // ---------- Artículos y stock ----------
 const curvaLbl = (t) => t === TU ? 'Cantidad' : t;
 const artSub = (p) => [p.codigo ? 'N° ' + p.codigo : '', p.marca, p.color].filter(Boolean).join(' · ');
+// el buscador mira palabra por palabra: "pantalon ripstop beige" encuentra "Pantalón ripstop Fortrack beige"
+// sin importar tildes, mayúsculas, orden, plural ni "negro/negra"
+const palabrasBusca = (txt) => {
+  const ws = normCli(txt).split(/[\s,;·]+/).filter(Boolean), utiles = ws.filter((w) => !/^(de|del|con|en|para|el|la|los|las|y)$/.test(w));
+  return (utiles.length ? utiles : ws).map((w) => (w.length > 4 ? w.replace(/([^aeiou])es$|s$/, '$1') : w).replace(/^(negr|blanc|roj|amarill)[oa]$/, '$1'));
+};
+const coincideArt = (p, ws) => {
+  const t = normCli([p.codigo, p.nombre, p.descripcion, p.marca, p.color, catDe(p), p.alias].join(' '));
+  return ws.every((w) => t.includes(w));
+};
 VISTAS.stock = () => {
-  const q = ui.stockQ.trim().toLowerCase();
+  const q = palabrasBusca(ui.stockQ);
   const todos = state.productos.filter((p) => !p.archivado);
   const cats = [...new Set(todos.map(catDe))].sort((a, b) => a.localeCompare(b, 'es'));
   if (ui.stockCat !== 'todas' && !cats.includes(ui.stockCat)) ui.stockCat = 'todas';
   const conStock = todos.filter((p) => stockTotal(p) > 0).length;
-  const ps = todos.filter((p) => (ui.stockVer === 'todo' || (ui.stockVer === 'con' ? stockTotal(p) > 0 : stockTotal(p) <= 0)) && (ui.stockCat === 'todas' || catDe(p) === ui.stockCat) && (!q || [p.codigo, p.nombre, p.descripcion, p.marca, p.color, catDe(p), p.alias].join(' ').toLowerCase().includes(q)))
+  const ps = todos.filter((p) => (ui.stockVer === 'todo' || (ui.stockVer === 'con' ? stockTotal(p) > 0 : stockTotal(p) <= 0)) && (ui.stockCat === 'todas' || catDe(p) === ui.stockCat) && coincideArt(p, q))
     .sort((a, b) => catDe(a).localeCompare(catDe(b), 'es') || a.nombre.localeCompare(b.nombre, 'es'));
   const tot = ps.reduce((s, p) => s + stockTotal(p), 0);
   const potencial = todos.reduce((s, p) => s + Math.max(0, stockTotal(p)) * ((Number(p.precio) || 0) - (Number(p.costo) || 0)), 0);
@@ -92,9 +102,9 @@ VISTAS.stock = () => {
   ${sinPrecio.length ? `<div class="card alerta mt"><b>Faltan precios:</b> ${sinPrecio.slice(0, 12).map((p) => `<button class="sm" data-act="prodEditar" data-id="${p.id}">${esc(p.nombre)}</button>`).join(' ')}${sinPrecio.length > 12 ? ` y ${sinPrecio.length - 12} más` : ''} <span class="small muted">Poné el costo y el precio de venta de cada artículo para que la app saque la inversión y la ganancia.</span></div>` : ''}
   <div class="tabs mt"><button class="${ui.stockVer === 'todo' ? 'on' : ''}" data-act="stockVer" data-id="todo">Todos los artículos (${todos.length})</button><button class="${ui.stockVer === 'con' ? 'on' : ''}" data-act="stockVer" data-id="con">📦 Lo que hay en stock (${conStock})</button><button class="${ui.stockVer === 'sin' ? 'on' : ''}" data-act="stockVer" data-id="sin">Sin stock (${todos.length - conStock})</button></div>
   ${cats.length > 1 ? `<div class="tabs mt"><button class="${ui.stockCat === 'todas' ? 'on' : ''}" data-act="stockCat" data-id="todas">Todas las categorías</button>${cats.map((c) => `<button class="${ui.stockCat === c ? 'on' : ''}" data-act="stockCat" data-id="${esc(c)}">${esc(c)} (${todos.filter((p) => catDe(p) === c).length})</button>`).join('')}</div>` : ''}
-  <div class="row mt" style="margin-bottom:10px"><input id="stockQ" class="search" type="search" placeholder="Buscar por nombre o número de artículo…" value="${esc(ui.stockQ)}"><a class="btn wa" href="${waLink('', textoStock())}" target="_blank" rel="noopener">💬 Pasar stock por WhatsApp</a></div>
+  <div class="row mt" style="margin-bottom:10px"><input id="stockQ" class="search" type="search" placeholder="Buscar por nombre, ej: pantalón ripstop beige…" value="${esc(ui.stockQ)}"><a class="btn wa" href="${waLink('', textoStock())}" target="_blank" rel="noopener">💬 Pasar stock por WhatsApp</a></div>
   ${ps.length ? (ui.stockVer === 'con' ? lista() : grupos.map(tabla).join('')) + `<p class="small muted mt">Mostrando ${ps.length} artículos · ${fmtNum(tot)} unidades. <span class="pill out">rojo</span> sin stock · <span class="pill warn">naranja</span> quedan pocos (menos del mínimo que pusiste en el artículo)</p>`
-    : `<div class="empty">${todos.length ? (ui.stockVer === 'con' ? 'No hay artículos con stock' : ui.stockVer === 'sin' ? 'No hay artículos sin stock' : 'Ningún artículo coincide') + (q || ui.stockCat !== 'todas' ? ' con ese filtro.' : '.') : 'Todavía no cargaste artículos. Tocá <b>+ Artículo</b>.'}</div>`}`;
+    : `<div class="empty">${todos.length ? (ui.stockVer === 'con' ? 'No hay artículos con stock' : ui.stockVer === 'sin' ? 'No hay artículos sin stock' : 'Ningún artículo coincide') + (q.length || ui.stockCat !== 'todas' ? ' con ese filtro.' : '.') : 'Todavía no cargaste artículos. Tocá <b>+ Artículo</b>.'}</div>`}`;
 };
 function numerosModelo(p) {
   const its = ventasOk().flatMap((v) => v.items).filter((i) => i.productoId === p.id);
