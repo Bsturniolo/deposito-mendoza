@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "esbuild": "^0.25.10",
-    "firebase": "^11.11.0"
+    "firebase": "^11.10.0"
   },
   "productName": "Deposito Mendoza",
   "build": {
