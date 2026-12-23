@@ -74,7 +74,7 @@ let state = EMPTY();
 // ---------- Talles: cada artículo tiene los suyos ----------
 const TU = 'Único';
 const ROPA = 'S,M,L,XL,XXL';
-const CATEG = { 'Calzado': '35-45', 'Camisa': ROPA, 'Remera': ROPA, 'Chomba': ROPA, 'Pantalón': '38,40,42,44,46,48,50,52,54', 'Bermuda': '38,40,42,44,46,48,50,52,54', 'Campera': ROPA, 'Buzo': ROPA, 'Gorra': TU, 'Guantes': TU, 'Otro': TU };
+const CATEG = { 'Calzado': '35-45', 'Camisa': ROPA, 'Remera': ROPA, 'Chomba': ROPA, 'Pantalón': '38,40,42,44,46,48,50,52,54', 'Bermuda': '38,40,42,44,46,48,50,52,54', 'Saco': '38,40,42,44,46,48,50,52,54', 'Campera': ROPA, 'Buzo': ROPA, 'Gorra': TU, 'Guantes': TU, 'Otro': TU };
 function parseTalles(str) {
   const t = String(str || '').trim();
   const m = t.match(/^(\d+)\s*-\s*(\d+)$/);
