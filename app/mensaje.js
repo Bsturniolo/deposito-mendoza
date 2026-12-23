@@ -172,7 +172,7 @@ function leerCarga(texto) { // null si el mensaje no es una carga de artículo c
   const suma = []; pares.forEach((p) => { if (!p.cant) return; const y = suma.find((x) => x.talle === p.talle); if (y) y.cant += p.cant; else suma.push({ talle: p.talle, cant: p.cant }); });
   if (!suma.length) return null;
   if (n === 1 && !nuevo && !entro) { // un solo par puede ser una fecha u otra cosa: hace falta reconocer el artículo
-    if (+pares[0].talle <= 31 || !nombre || !cat && !parecidos(nombre).iguales.length) return null;
+    if (+pares[0].talle <= 31 || !nombre) return null;
   }
   return { nombre: nombre ? nombreProlijo(nombre) : '', cat, nuevo, entro, pares: suma };
 }
@@ -207,20 +207,21 @@ function juntarRenglones(lineas) { // los renglones que son solo talles van con 
   lineas.forEach((l) => { const tr = trozos(l); if (out.length && tr.length === 1 && !tr[0].nombre) out[out.length - 1] += (/[,;:]$/.test(out[out.length - 1]) ? ' ' : ', ') + l; else out.push(l); });
   return out;
 }
+const catsTodas = () => [...new Set(Object.keys(CATEG).concat(state.productos.map(catDe)))];
 function procesarCarga(txt, r, op) { // op: lo que se eligió con los botones
   op = op || {}; const c = r.carga;
   const pedir = (texto, botones) => chatPush({ de: 'app', texto, carga: botones, original: txt });
   const listo = (res) => chatPush({ de: 'app', texto: res.txt, deshacer: res.deshacer, original: txt });
   const cant = c.pares.map((x) => tl(x.talle) ? `${x.talle} (${x.cant})` : `${x.cant} unidades`).join(', ');
-  let p = op.id ? prod(op.id) : null;
+  let p = op.id ? prod(op.id) : null; const q = parecidos(c.nombre);
   if (!p && !op.nuevo) {
-    const q = parecidos(c.nombre);
     // sin la palabra de categoría ("fortrack 42/3") y con un solo candidato que la contiene, es ese
     const corto = !c.cat && !c.nuevo && q.dudosos.length === 1 && palabras(c.nombre).every((w) => palabras(q.dudosos[0].nombre).some((x) => mismaPal(w, x)));
     if (q.iguales.length === 1) p = q.iguales[0];
     else if (q.iguales.length > 1) return pedir(`¿A cuál le cargo ${cant}?`, { ids: q.iguales.slice(0, 8).map((x) => x.id), nuevo: true });
     else if (corto) p = q.dudosos[0];
-    else if (q.dudosos.length && !c.nuevo) return pedir(`"${c.nombre}": ${cant}.\n¿Es un artículo nuevo o es uno que ya tenés?`, { ids: q.dudosos.slice(0, 7).map((x) => x.id), nuevo: true });
+    // nombró solo una parte y hay varios que la tienen: no se puede saber cuál es
+    else if (!c.cat && !c.nuevo && q.dudosos.length > 1 && q.dudosos.every((d) => palabras(c.nombre).every((w) => palabras(d.nombre).some((x) => mismaPal(w, x))))) return pedir(`"${c.nombre}": ${cant}.\n¿Es un artículo nuevo o es uno que ya tenés?`, { ids: q.dudosos.slice(0, 7).map((x) => x.id), nuevo: true });
   }
   const pr = leerPrecios(sinPares(txt));
   if (p) {
@@ -232,14 +233,16 @@ function procesarCarga(txt, r, op) { // op: lo que se eligió con los botones
     l.push(res.deshacer);
     return listo({ txt: `📦 ${p.nombre} ya estaba cargado, le sumé el stock.\n${res.txt}${previo}`, deshacer: { k: 'varios', l } });
   }
-  const categoria = op.cat || c.cat;
-  if (!categoria) return pedir(`Voy a crear "${c.nombre}" con ${cant}.\n¿Qué es?`, { cats: [...new Set(Object.keys(CATEG).concat(state.productos.map(catDe)))] });
+  // siempre se guarda tal como se escribió; si hay dudas se corrige después con los botones
+  const catsQ = [...new Set(q.dudosos.map(catDe))], categoria = c.cat || (catsQ.length === 1 ? catsQ[0] : 'Otro'), sinCat = !c.cat && catsQ.length !== 1;
+  const pareceA = op.nuevo || c.nuevo ? [] : q.dudosos.slice(0, 3);
   const id = uid(), ref = uid();
   state.productos.push({ id, codigo: '', nombre: c.nombre, categoria, tallesDef: tallesPara(categoria, c.pares.map((x) => x.talle)), descripcion: '', marca: '', color: '', costo: pr.costo, precio: pr.precio, stockMin: 2, alias: '', talles: {}, creado: todayStr() });
   const items = c.pares.map((x) => ({ productoId: id, nombre: c.nombre, talle: x.talle, cant: x.cant }));
   moverStock(items, 1, 'Stock inicial por mensaje', ref, r.fecha);
   const inv = c.entro ? inversionEntrada(items, r.fecha, ref) : '';
-  listo({ txt: `✅ Artículo nuevo: ${c.nombre} (${categoria})${pr.costo ? ' · costo ' + fmtMoney(pr.costo) : ''}${pr.precio ? ' · precio ' + fmtMoney(pr.precio) : ''}.\n📥 Stock: ${cant}. Total: ${pares(items)} unidades.${inv ? '\nLo anoté como inversión.' : ''}${pr.costo && pr.precio ? '' : `\nCuando sepas el costo y el precio escribime: "${c.nombre} costo 10000 precio 18000".`}`, deshacer: { k: 'cargaNueva', id, ref, items, inv } });
+  const txtNuevo = `✅ Artículo nuevo: ${c.nombre}${sinCat ? '' : ` (${categoria})`}${pr.costo ? ' · costo ' + fmtMoney(pr.costo) : ''}${pr.precio ? ' · precio ' + fmtMoney(pr.precio) : ''}.\n📥 Stock: ${cant}. Total: ${pares(items)} unidades.${inv ? '\nLo anoté como inversión.' : ''}${pr.costo && pr.precio ? '' : `\nCuando sepas el costo y el precio escribime: "${c.nombre} costo 10000 precio 18000".`}${sinCat ? '\nNo reconocí la categoría. Si querés, elegila acá:' : pareceA.length ? '\nLo guardé como artículo nuevo. Si en realidad es uno que ya tenías, tocalo:' : ''}`;
+  chatPush(Object.assign({ de: 'app', texto: txtNuevo, deshacer: { k: 'cargaNueva', id, ref, items, inv }, original: txt }, sinCat ? { carga: { prodId: id, cats: catsTodas().filter((x) => x !== 'Otro') } } : pareceA.length ? { carga: { ids: pareceA.map((x) => x.id) } } : {}));
 }
 function procesarBorrarStock(txt, id) { // "borrar stock de fortrack" · "borrar stock de bolt talle 42"
   const di = (texto, mas) => chatPush(Object.assign({ de: 'app', texto, original: txt }, mas));
@@ -661,9 +664,9 @@ function burbuja(m) {
   if (m.estado === 'pendiente') extra = `<div class="row"><button class="sm pri" data-act="chatCompletar" data-id="${m.id}">✏️ Completar</button><button class="sm" data-act="chatDescartar" data-id="${m.id}">Descartar</button></div>`;
   if (m.estado === 'descartado') extra = '<div class="small muted">Descartado</div>';
   if (m.botones === 'menu' && !m.usado) extra = `<div class="row">${[['venta', '🛒 Venta'], ['entrada', '📥 Entró'], ['salida', '📤 Salió'], ['muestra', '📦 Muestra'], ['gasto', '💸 Gasto'], ['factura', '🧾 Factura'], ['prestamo', '🤝 Presté'], ['presupuesto', '📝 Presupuesto'], ['evento', '📅 Recordatorio']].map(([k, l]) => `<button class="sm" data-act="chatMenu" data-id="${m.id}|${k}">${l}</button>`).join('')}</div>`;
-  if (m.carga && !m.usado && m.estado !== 'descartado') {
+  if (m.carga && !m.usado && !m.deshecho && m.estado !== 'descartado') {
     const b = (v, l) => `<button class="sm" data-act="chatCarga" data-id="${esc(m.id + '|' + v)}">${esc(l)}</button>`;
-    extra = `<div class="row">${(m.carga.ids || []).map(prod).filter(Boolean).map((p) => b('id:' + p.id, 'Es ' + artLbl(p))).join('')}${m.carga.nuevo ? b('nuevo:', '➕ Crear uno nuevo') : ''}${(m.carga.cats || []).map((c) => b('cat:' + c, c)).join('')}<button class="sm" data-act="chatDescartar" data-id="${m.id}">Descartar</button></div>`;
+    extra += `<div class="row mt">${(m.carga.ids || []).map(prod).filter(Boolean).map((p) => b('id:' + p.id, 'Es ' + artLbl(p))).join('')}${m.carga.nuevo ? b('nuevo:', '➕ Crear uno nuevo') : ''}${(m.carga.cats || []).map((c) => b('cat:' + c, c)).join('')}${m.deshacer ? '' : `<button class="sm" data-act="chatDescartar" data-id="${m.id}">Descartar</button>`}</div>`;
   }
   if (m.elegir && !m.usado) {
     const E = ELEGIR[m.elegir.tipo]; const lst = m.elegir.ids.map((id) => E.get(id)).filter(Boolean);
@@ -696,11 +699,16 @@ Object.assign(ACTS, {
   chatDescartar: (id) => { const m = chatMsg(id); if (m) { m.estado = 'descartado'; commit(); } },
   chatMenu: (v) => { const [id, k] = v.split('|'); const m = chatMsg(id); if (!m) return; const r = revisar(interpretar(m.original || '')); r.tipo = k; if (k === 'prestamo') { r.tipo = 'evento'; r.prestamo = true; } const msg = { pendiente: r }; m.usado = true; save(); abrirPendiente(Object.assign(msg, { texto: '' })); },
   chatCarga: (v) => {
-    const i = v.indexOf('|'), m = chatMsg(v.slice(0, i)); if (!m || m.usado) return;
+    const i = v.indexOf('|'), m = chatMsg(v.slice(0, i)); if (!m || m.usado || m.deshecho) return;
     const op = v.slice(i + 1), k = op.slice(0, op.indexOf(':')), x = op.slice(op.indexOf(':') + 1), r = interpretar(m.original);
     if (m.carga.borrar) { m.usado = true; procesarBorrarStock(m.original, x); chatScroll = true; commit(); return; }
+    if (k === 'cat') { // ya está guardado: solo se le pone la categoría
+      const p = prod(m.carga.prodId); m.usado = true; if (p) { p.categoria = x; p.tallesDef = tallesPara(x, Object.keys(p.talles || {})); m.texto = m.texto.replace(/\nNo reconocí la categoría.*$/, '') + '\n👍 Categoría: ' + x + '.'; }
+      commit(); return;
+    }
     if (!r.carga) return;
-    m.usado = true; procesarCarga(m.original, r, k === 'id' ? { id: x } : { nuevo: true, cat: k === 'cat' ? x : '' }); chatScroll = true; commit();
+    m.usado = true; if (m.deshacer) { deshacer(m.deshacer); m.deshecho = true; }
+    procesarCarga(m.original, r, k === 'id' ? { id: x } : { nuevo: true }); chatScroll = true; commit();
   },
   chatElegir: (v) => { const [id, x] = v.split('|'); const m = chatMsg(id); if (!m) return; const r = { tipo: m.elegir.tipo, fecha: todayStr(), texto: m.original, items: [] }; r[ELEGIR[m.elegir.tipo].key] = x; const res = ejecutar(r); m.usado = true; chatPush({ de: 'app', texto: res.txt, deshacer: res.deshacer }); chatScroll = true; commit(); },
 });
