@@ -24,7 +24,7 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 900, minHeight: 600,
     title: 'Depósito Mendoza',
-    backgroundColor: '#1a1a1a',
+    backgroundColor: '#ffffff',
     icon: path.join(__dirname, 'app', 'icon-512.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
